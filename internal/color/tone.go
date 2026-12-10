@@ -61,6 +61,29 @@ func ApplyToneRecovery(c RGB, highlights, shadows, whites, blacks float32) RGB {
 	}
 }
 
+// SoftHighlightRollOff smoothly compresses linear RGB values above a shoulder knee
+// into [knee, 1.0) using a C1-continuous hyperbolic curve, preserving hue ratios
+// and preventing harsh flat-white clipping on high-exposure presets.
+func SoftHighlightRollOff(c RGB) RGB {
+	const knee = 0.70
+
+	maxC := math.Max(float64(c.R), math.Max(float64(c.G), float64(c.B)))
+	if maxC <= knee {
+		return c
+	}
+
+	excess := maxC - knee
+	headroom := 1.0 - knee
+	compressed := knee + headroom*(excess/(excess+headroom))
+	scale := float32(compressed / maxC)
+
+	return RGB{
+		R: c.R * scale,
+		G: c.G * scale,
+		B: c.B * scale,
+	}
+}
+
 // ApplyWhiteBalance applies relative Temperature (blue <-> amber) and
 // Tint (green <-> magenta) gains in linear RGB while preserving neutral luminance.
 // Both sliders are expected in the [-100, +100] range.

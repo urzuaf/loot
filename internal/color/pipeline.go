@@ -15,6 +15,8 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 	curveR := NewToneCurve(cfg.Tone.CurveRed)
 	curveG := NewToneCurve(cfg.Tone.CurveGreen)
 	curveB := NewToneCurve(cfg.Tone.CurveBlue)
+	hasHighlightBoost := cfg.Tone.Exposure > 0 || cfg.Tone.Highlights > 0 ||
+		cfg.Tone.Whites > 0 || cfg.Tone.Shadows > 0
 
 	return func(in RGB) RGB {
 		// Linear-light stage.
@@ -26,6 +28,9 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 		c = ApplyToneRecovery(c, cfg.Tone.Highlights, cfg.Tone.Shadows, cfg.Tone.Whites, cfg.Tone.Blacks)
 		c = ApplyVibrance(c, cfg.Color.Vibrance)
 		c = ApplySaturation(c, cfg.Color.Saturation)
+		if hasHighlightBoost {
+			c = SoftHighlightRollOff(c)
+		}
 		c = Clamp01(c)
 
 		// Perceptual (sRGB) stage.

@@ -224,3 +224,21 @@ func TestApplyChannelCurves(t *testing.T) {
 		t.Errorf("ApplyChannelCurves(white) = %+v, want %+v", gotWhite, wantWhite)
 	}
 }
+
+func TestSoftHighlightRollOff(t *testing.T) {
+	// Below knee (0.70), colors pass through untouched.
+	mid := RGB{R: 0.5, G: 0.4, B: 0.3}
+	if got := SoftHighlightRollOff(mid); !almostEqualRGB(got, mid, 1e-6) {
+		t.Errorf("below knee should be untouched: got %+v, want %+v", got, mid)
+	}
+
+	// Overexposed highlights should compress smoothly below 1.0 and stay ordered.
+	h1 := SoftHighlightRollOff(RGB{R: 1.5, G: 1.5, B: 1.5})
+	h2 := SoftHighlightRollOff(RGB{R: 3.5, G: 3.5, B: 3.5})
+	if h1.R >= 1.0 || h2.R >= 1.0 {
+		t.Errorf("roll-off should stay below 1.0: h1=%+v h2=%+v", h1, h2)
+	}
+	if h2.R <= h1.R {
+		t.Errorf("roll-off should preserve highlight ordering (detail): h1=%.4f h2=%.4f", h1.R, h2.R)
+	}
+}
