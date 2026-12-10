@@ -76,6 +76,12 @@ type xmpDescription struct {
 	ColorGradeGlobalLum            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeGlobalLum,attr"`
 	ColorGradeBlending             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeBlending,attr"`
 	ShadowTint                     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ShadowTint,attr"`
+	RedHue                         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ RedHue,attr"`
+	RedSaturation                  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ RedSaturation,attr"`
+	GreenHue                       xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GreenHue,attr"`
+	GreenSaturation                xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GreenSaturation,attr"`
+	BlueHue                        xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ BlueHue,attr"`
+	BlueSaturation                 xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ BlueSaturation,attr"`
 }
 
 type xmpAltText struct {
@@ -249,7 +255,13 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 			Blending: float32(d.ColorGradeBlending),
 		},
 		Calibration: Calibration{
-			ShadowTint: float32(d.ShadowTint),
+			ShadowTint:      float32(d.ShadowTint),
+			RedHue:          float32(d.RedHue),
+			RedSaturation:   float32(d.RedSaturation),
+			GreenHue:        float32(d.GreenHue),
+			GreenSaturation: float32(d.GreenSaturation),
+			BlueHue:         float32(d.BlueHue),
+			BlueSaturation:  float32(d.BlueSaturation),
 		},
 	}, nil
 }

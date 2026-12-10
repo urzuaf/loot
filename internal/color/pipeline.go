@@ -10,6 +10,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 	}
 
 	cfg := *p
+	primaryMat := NewPrimaryMatrix(cfg.Calibration)
 	curve := NewToneCurve(cfg.Tone.Curve)
 	curveR := NewToneCurve(cfg.Tone.CurveRed)
 	curveG := NewToneCurve(cfg.Tone.CurveGreen)
@@ -20,6 +21,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 		c := SRGBToLinear(in)
 		c = ApplyWhiteBalance(c, cfg.WhiteBalance.Temperature, cfg.WhiteBalance.Tint)
 		c = ApplyShadowTint(c, cfg.Calibration.ShadowTint)
+		c = primaryMat.Apply(c)
 		c = ApplyExposure(c, cfg.Tone.Exposure)
 		c = ApplyToneRecovery(c, cfg.Tone.Highlights, cfg.Tone.Shadows, cfg.Tone.Whites, cfg.Tone.Blacks)
 		c = ApplyVibrance(c, cfg.Color.Vibrance)

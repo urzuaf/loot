@@ -92,5 +92,18 @@ type ColorGrading struct {
 
 // Calibration holds Camera Calibration adjustments (-100 to +100).
 type Calibration struct {
-	ShadowTint float32
+	ShadowTint      float32
+	RedHue          float32
+	RedSaturation   float32
+	GreenHue        float32
+	GreenSaturation float32
+	BlueHue         float32
+	BlueSaturation  float32
+}
+
+// PrimariesZero reports whether all 6 primary Hue/Saturation sliders are zero.
+func (c Calibration) PrimariesZero() bool {
+	return c.RedHue == 0 && c.RedSaturation == 0 &&
+		c.GreenHue == 0 && c.GreenSaturation == 0 &&
+		c.BlueHue == 0 && c.BlueSaturation == 0
 }

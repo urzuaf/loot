@@ -67,7 +67,13 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:ColorGradeHighlightLum="-5"
     crs:ColorGradeGlobalLum="+3"
     crs:ColorGradeBlending="80"
-    crs:ShadowTint="-14">
+    crs:ShadowTint="-14"
+    crs:RedHue="+3"
+    crs:RedSaturation="-10"
+    crs:GreenHue="+5"
+    crs:GreenSaturation="+8"
+    crs:BlueHue="-12"
+    crs:BlueSaturation="+15">
    <crs:Name>
     <rdf:Alt>
      <rdf:li xml:lang="x-default">Warm Sunset</rdf:li>
@@ -173,8 +179,11 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 		!almostEqual(p.ColorGrading.Blending, 80) {
 		t.Errorf("unexpected ColorGrading: %+v", p.ColorGrading)
 	}
-	if !almostEqual(p.Calibration.ShadowTint, -14) {
-		t.Errorf("Calibration.ShadowTint = %v, want -14", p.Calibration.ShadowTint)
+	if !almostEqual(p.Calibration.ShadowTint, -14) ||
+		!almostEqual(p.Calibration.RedHue, 3) || !almostEqual(p.Calibration.RedSaturation, -10) ||
+		!almostEqual(p.Calibration.GreenHue, 5) || !almostEqual(p.Calibration.GreenSaturation, 8) ||
+		!almostEqual(p.Calibration.BlueHue, -12) || !almostEqual(p.Calibration.BlueSaturation, 15) {
+		t.Errorf("unexpected Calibration: %+v", p.Calibration)
 	}
 }
 
@@ -279,5 +288,9 @@ func TestLoadXMP_RealPresetFile(t *testing.T) {
 	if !almostEqual(p.ColorGrading.Shadows.Hue, 44) || !almostEqual(p.ColorGrading.Shadows.Saturation, 26) ||
 		!almostEqual(p.ColorGrading.Highlights.Hue, 8) || !almostEqual(p.ColorGrading.Highlights.Saturation, 20) {
 		t.Errorf("unexpected ColorGrading values: %+v", p.ColorGrading)
+	}
+	if !almostEqual(p.Calibration.RedHue, 3) || !almostEqual(p.Calibration.RedSaturation, -10) ||
+		!almostEqual(p.Calibration.BlueHue, -3) {
+		t.Errorf("unexpected Calibration values: %+v", p.Calibration)
 	}
 }
