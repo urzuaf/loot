@@ -52,7 +52,12 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:LuminanceAdjustmentAqua="-3"
     crs:LuminanceAdjustmentBlue="-14"
     crs:LuminanceAdjustmentPurple="+6"
-    crs:LuminanceAdjustmentMagenta="-2">
+    crs:LuminanceAdjustmentMagenta="-2"
+    crs:SplitToningShadowHue="44"
+    crs:SplitToningShadowSaturation="26"
+    crs:SplitToningHighlightHue="8"
+    crs:SplitToningHighlightSaturation="20"
+    crs:SplitToningBalance="-15">
    <crs:Name>
     <rdf:Alt>
      <rdf:li xml:lang="x-default">Warm Sunset</rdf:li>
@@ -147,6 +152,11 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 	}
 	if p.HSL.Luminance != wantLum {
 		t.Errorf("HSL.Luminance = %+v, want %+v", p.HSL.Luminance, wantLum)
+	}
+	if !almostEqual(p.ColorGrading.Shadows.Hue, 44) || !almostEqual(p.ColorGrading.Shadows.Saturation, 26) ||
+		!almostEqual(p.ColorGrading.Highlights.Hue, 8) || !almostEqual(p.ColorGrading.Highlights.Saturation, 20) ||
+		!almostEqual(p.ColorGrading.Balance, -15) {
+		t.Errorf("unexpected ColorGrading: %+v", p.ColorGrading)
 	}
 }
 
@@ -247,5 +257,9 @@ func TestLoadXMP_RealPresetFile(t *testing.T) {
 	}
 	if !almostEqual(p.HSL.Luminance.Aqua, -3) || !almostEqual(p.HSL.Luminance.Blue, -14) {
 		t.Errorf("unexpected HSL.Luminance values: %+v", p.HSL.Luminance)
+	}
+	if !almostEqual(p.ColorGrading.Shadows.Hue, 44) || !almostEqual(p.ColorGrading.Shadows.Saturation, 26) ||
+		!almostEqual(p.ColorGrading.Highlights.Hue, 8) || !almostEqual(p.ColorGrading.Highlights.Saturation, 20) {
+		t.Errorf("unexpected ColorGrading values: %+v", p.ColorGrading)
 	}
 }

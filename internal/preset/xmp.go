@@ -59,8 +59,13 @@ type xmpDescription struct {
 	LuminanceAdjustmentGreen    xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentGreen,attr"`
 	LuminanceAdjustmentAqua     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentAqua,attr"`
 	LuminanceAdjustmentBlue     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentBlue,attr"`
-	LuminanceAdjustmentPurple   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentPurple,attr"`
-	LuminanceAdjustmentMagenta  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentMagenta,attr"`
+	LuminanceAdjustmentPurple       xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentPurple,attr"`
+	LuminanceAdjustmentMagenta      xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentMagenta,attr"`
+	SplitToningShadowHue            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningShadowHue,attr"`
+	SplitToningShadowSaturation     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningShadowSaturation,attr"`
+	SplitToningHighlightHue         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningHighlightHue,attr"`
+	SplitToningHighlightSaturation  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningHighlightSaturation,attr"`
+	SplitToningBalance              xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningBalance,attr"`
 }
 
 type xmpAltText struct {
@@ -208,6 +213,17 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 				Purple:  float32(d.LuminanceAdjustmentPurple),
 				Magenta: float32(d.LuminanceAdjustmentMagenta),
 			},
+		},
+		ColorGrading: ColorGrading{
+			Shadows: ColorWheel{
+				Hue:        float32(d.SplitToningShadowHue),
+				Saturation: float32(d.SplitToningShadowSaturation),
+			},
+			Highlights: ColorWheel{
+				Hue:        float32(d.SplitToningHighlightHue),
+				Saturation: float32(d.SplitToningHighlightSaturation),
+			},
+			Balance: float32(d.SplitToningBalance),
 		},
 	}, nil
 }

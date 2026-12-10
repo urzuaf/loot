@@ -8,6 +8,7 @@ type Preset struct {
 	Tone         Tone
 	Color        Color
 	HSL          HSL
+	ColorGrading ColorGrading
 }
 
 // WhiteBalance holds relative white balance adjustments (typically -100 to +100).
@@ -69,4 +70,17 @@ type HSL struct {
 	Hue        HSLChannels
 	Saturation HSLChannels
 	Luminance  HSLChannels
+}
+
+// ColorWheel represents a single Color Grading / Split Toning wheel.
+type ColorWheel struct {
+	Hue        float32 // 0 to 360 degrees
+	Saturation float32 // 0 to 100
+}
+
+// ColorGrading holds Split Toning and Color Grading adjustments.
+type ColorGrading struct {
+	Shadows    ColorWheel
+	Highlights ColorWheel
+	Balance    float32 // -100 to +100
 }

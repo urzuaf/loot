@@ -33,6 +33,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 		c = ApplyHSLHue(c, cfg.HSL.Hue)
 		c = ApplyHSLSaturation(c, cfg.HSL.Saturation)
 		c = ApplyHSLLuminance(c, cfg.HSL.Luminance)
+		c = ApplySplitToning(c, cfg.ColorGrading)
 		return Clamp01(c)
 	}
 }

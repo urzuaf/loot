@@ -1,0 +1,52 @@
+package color
+
+import "hpa/internal/preset"
+
+// softLightChannel blends base with blend in [0, 1] using the Pegtop soft-light formula,
+// preserving pure black (0) and pure white (1) while gently tinting mid-to-shadow/highlight tones.
+func softLightChannel(base, blend float32) float32 {
+	b := float64(clamp01(base))
+	s := float64(clamp01(blend))
+	return clamp01(float32((1.0-2.0*s)*b*b + 2.0*s*b))
+}
+
+func blendTint(c RGB, hue, sat, weight float32) RGB {
+	if sat <= 0 || weight <= 0 {
+		return c
+	}
+
+	const maxStrength = 0.65
+	alpha := clamp01((sat / 100.0) * maxStrength * weight)
+	tint := HSLToRGB(HSL{H: hue, S: 1, L: 0.5})
+
+	return RGB{
+		R: c.R*(1-alpha) + softLightChannel(c.R, tint.R)*alpha,
+		G: c.G*(1-alpha) + softLightChannel(c.G, tint.G)*alpha,
+		B: c.B*(1-alpha) + softLightChannel(c.B, tint.B)*alpha,
+	}
+}
+
+// ApplySplitToning tints shadows and highlights in sRGB space using the
+// SplitToningShadow, SplitToningHighlight, and SplitToningBalance controls.
+func ApplySplitToning(c RGB, cg preset.ColorGrading) RGB {
+	if cg.Shadows.Saturation <= 0 && cg.Highlights.Saturation <= 0 {
+		return c
+	}
+
+	luma := clamp01(Luminance(c))
+	// Balance in [-100, +100] shifts the shadow/highlight pivot around 0.5.
+	pivot := 0.5 - (cg.Balance/100.0)*0.35
+	if pivot < 0.1 {
+		pivot = 0.1
+	} else if pivot > 0.9 {
+		pivot = 0.9
+	}
+
+	shadowWeight := clamp01(1.0 - luma/pivot)
+	highlightWeight := clamp01((luma - pivot) / (1.0 - pivot))
+
+	out := c
+	out = blendTint(out, cg.Shadows.Hue, cg.Shadows.Saturation, shadowWeight)
+	out = blendTint(out, cg.Highlights.Hue, cg.Highlights.Saturation, highlightWeight)
+	return out
+}
