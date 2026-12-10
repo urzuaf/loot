@@ -51,8 +51,16 @@ type xmpDescription struct {
 	SaturationAdjustmentGreen  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentGreen,attr"`
 	SaturationAdjustmentAqua   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentAqua,attr"`
 	SaturationAdjustmentBlue   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentBlue,attr"`
-	SaturationAdjustmentPurple xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentPurple,attr"`
+	SaturationAdjustmentPurple  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentPurple,attr"`
 	SaturationAdjustmentMagenta xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentMagenta,attr"`
+	LuminanceAdjustmentRed      xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentRed,attr"`
+	LuminanceAdjustmentOrange   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentOrange,attr"`
+	LuminanceAdjustmentYellow   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentYellow,attr"`
+	LuminanceAdjustmentGreen    xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentGreen,attr"`
+	LuminanceAdjustmentAqua     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentAqua,attr"`
+	LuminanceAdjustmentBlue     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentBlue,attr"`
+	LuminanceAdjustmentPurple   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentPurple,attr"`
+	LuminanceAdjustmentMagenta  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ LuminanceAdjustmentMagenta,attr"`
 }
 
 type xmpAltText struct {
@@ -189,6 +197,16 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 				Blue:    float32(d.SaturationAdjustmentBlue),
 				Purple:  float32(d.SaturationAdjustmentPurple),
 				Magenta: float32(d.SaturationAdjustmentMagenta),
+			},
+			Luminance: HSLChannels{
+				Red:     float32(d.LuminanceAdjustmentRed),
+				Orange:  float32(d.LuminanceAdjustmentOrange),
+				Yellow:  float32(d.LuminanceAdjustmentYellow),
+				Green:   float32(d.LuminanceAdjustmentGreen),
+				Aqua:    float32(d.LuminanceAdjustmentAqua),
+				Blue:    float32(d.LuminanceAdjustmentBlue),
+				Purple:  float32(d.LuminanceAdjustmentPurple),
+				Magenta: float32(d.LuminanceAdjustmentMagenta),
 			},
 		},
 	}, nil

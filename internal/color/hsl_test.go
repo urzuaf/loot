@@ -89,3 +89,22 @@ func TestApplyHSLSaturation(t *testing.T) {
 		t.Errorf("ApplyHSLSaturation(mutedRed, +50) should boost saturation: got %+v", boosted)
 	}
 }
+
+func TestApplyHSLLuminance(t *testing.T) {
+	blue := RGB{R: 0.1, G: 0.2, B: 0.9}
+	darker := ApplyHSLLuminance(blue, preset.HSLChannels{Blue: -50})
+	lighter := ApplyHSLLuminance(blue, preset.HSLChannels{Blue: 50})
+
+	if RGBToHSL(darker).L >= RGBToHSL(blue).L {
+		t.Errorf("ApplyHSLLuminance(blue, -50) should darken blue, got %+v", darker)
+	}
+	if RGBToHSL(lighter).L <= RGBToHSL(blue).L {
+		t.Errorf("ApplyHSLLuminance(blue, +50) should brighten blue, got %+v", lighter)
+	}
+
+	// Neutral gray should stay unchanged.
+	gray := RGB{R: 0.5, G: 0.5, B: 0.5}
+	if got := ApplyHSLLuminance(gray, preset.HSLChannels{Blue: -100, Red: 100}); !almostEqualRGB(got, gray, 1e-6) {
+		t.Errorf("ApplyHSLLuminance(gray) = %+v, want unchanged", got)
+	}
+}

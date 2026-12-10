@@ -185,3 +185,28 @@ func ApplyHSLSaturation(c RGB, sat preset.HSLChannels) RGB {
 	hsl.S = clamp01(float32(float64(hsl.S) * factor))
 	return HSLToRGB(hsl)
 }
+
+// ApplyHSLLuminance shifts the lightness of an sRGB color according to the
+// 8-band HSL Luminance sliders (-100 to +100), weighted by pixel saturation
+// so neutral grays remain unaffected.
+func ApplyHSLLuminance(c RGB, lum preset.HSLChannels) RGB {
+	if lum.IsZero() {
+		return c
+	}
+
+	hsl := RGBToHSL(c)
+	if hsl.S < 1e-5 {
+		return c
+	}
+
+	const strength = 0.45
+	amount := (sampleHSLBands(float64(hsl.H), lum) / 100.0) * strength * float64(hsl.S)
+	l := float64(hsl.L)
+	if amount > 0 {
+		l = l + (1.0-l)*amount
+	} else {
+		l = l * (1.0 + amount)
+	}
+	hsl.L = clamp01(float32(l))
+	return HSLToRGB(hsl)
+}

@@ -68,4 +68,5 @@ func (c HSLChannels) IsZero() bool {
 type HSL struct {
 	Hue        HSLChannels
 	Saturation HSLChannels
+	Luminance  HSLChannels
 }
