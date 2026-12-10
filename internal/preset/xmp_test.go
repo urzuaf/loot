@@ -57,7 +57,12 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:SplitToningShadowSaturation="26"
     crs:SplitToningHighlightHue="8"
     crs:SplitToningHighlightSaturation="20"
-    crs:SplitToningBalance="-15">
+    crs:SplitToningBalance="-15"
+    crs:ColorGradeMidtoneHue="120"
+    crs:ColorGradeMidtoneSat="15"
+    crs:ColorGradeGlobalHue="200"
+    crs:ColorGradeGlobalSat="10"
+    crs:ColorGradeBlending="80">
    <crs:Name>
     <rdf:Alt>
      <rdf:li xml:lang="x-default">Warm Sunset</rdf:li>
@@ -155,7 +160,10 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 	}
 	if !almostEqual(p.ColorGrading.Shadows.Hue, 44) || !almostEqual(p.ColorGrading.Shadows.Saturation, 26) ||
 		!almostEqual(p.ColorGrading.Highlights.Hue, 8) || !almostEqual(p.ColorGrading.Highlights.Saturation, 20) ||
-		!almostEqual(p.ColorGrading.Balance, -15) {
+		!almostEqual(p.ColorGrading.Balance, -15) ||
+		!almostEqual(p.ColorGrading.Midtones.Hue, 120) || !almostEqual(p.ColorGrading.Midtones.Saturation, 15) ||
+		!almostEqual(p.ColorGrading.Global.Hue, 200) || !almostEqual(p.ColorGrading.Global.Saturation, 10) ||
+		!almostEqual(p.ColorGrading.Blending, 80) {
 		t.Errorf("unexpected ColorGrading: %+v", p.ColorGrading)
 	}
 }

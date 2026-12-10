@@ -41,3 +41,29 @@ func TestApplySplitToning(t *testing.T) {
 		t.Errorf("zero split toning = %+v, want identity %+v", got, mid)
 	}
 }
+
+func TestApplyColorGradingMidtonesAndGlobal(t *testing.T) {
+	// Warm midtones should tint mid-gray strongly while leaving black/white anchored.
+	cgMid := preset.ColorGrading{
+		Midtones: preset.ColorWheel{Hue: 30, Saturation: 60},
+		Blending: 50,
+	}
+	mid := RGB{R: 0.5, G: 0.5, B: 0.5}
+	gotMid := ApplyColorGradingMidtonesAndGlobal(mid, cgMid)
+	if gotMid.R <= gotMid.B {
+		t.Errorf("warm midtones should boost R over B, got %+v", gotMid)
+	}
+	if got := ApplyColorGradingMidtonesAndGlobal(RGB{0, 0, 0}, cgMid); !almostEqualRGB(got, RGB{0, 0, 0}, 1e-6) {
+		t.Errorf("midtones should leave black anchored, got %+v", got)
+	}
+
+	// Cool global wheel should tint both shadows and highlights toward blue.
+	cgGlobal := preset.ColorGrading{
+		Global: preset.ColorWheel{Hue: 220, Saturation: 50},
+	}
+	gotDark := ApplyColorGradingMidtonesAndGlobal(RGB{0.2, 0.2, 0.2}, cgGlobal)
+	gotBright := ApplyColorGradingMidtonesAndGlobal(RGB{0.8, 0.8, 0.8}, cgGlobal)
+	if gotDark.B <= gotDark.R || gotBright.B <= gotBright.R {
+		t.Errorf("cool global tint should shift both dark (%+v) and bright (%+v) toward blue", gotDark, gotBright)
+	}
+}

@@ -9,7 +9,7 @@ const (
 
 	// EngineVersion identifies the color pipeline math version.
 	// Bump this whenever color adjustments change so cached LUTs are regenerated.
-	EngineVersion = "0.7.0"
+	EngineVersion = "0.8.0"
 
 	// DefaultLUTSize is the default 3D LUT cube resolution (33x33x33).
 	DefaultLUTSize = 33

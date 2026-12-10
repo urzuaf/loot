@@ -64,8 +64,13 @@ type xmpDescription struct {
 	SplitToningShadowHue            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningShadowHue,attr"`
 	SplitToningShadowSaturation     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningShadowSaturation,attr"`
 	SplitToningHighlightHue         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningHighlightHue,attr"`
-	SplitToningHighlightSaturation  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningHighlightSaturation,attr"`
-	SplitToningBalance              xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningBalance,attr"`
+	SplitToningHighlightSaturation xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningHighlightSaturation,attr"`
+	SplitToningBalance             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SplitToningBalance,attr"`
+	ColorGradeMidtoneHue           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeMidtoneHue,attr"`
+	ColorGradeMidtoneSat           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeMidtoneSat,attr"`
+	ColorGradeGlobalHue            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeGlobalHue,attr"`
+	ColorGradeGlobalSat            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeGlobalSat,attr"`
+	ColorGradeBlending             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeBlending,attr"`
 }
 
 type xmpAltText struct {
@@ -219,11 +224,20 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 				Hue:        float32(d.SplitToningShadowHue),
 				Saturation: float32(d.SplitToningShadowSaturation),
 			},
+			Midtones: ColorWheel{
+				Hue:        float32(d.ColorGradeMidtoneHue),
+				Saturation: float32(d.ColorGradeMidtoneSat),
+			},
 			Highlights: ColorWheel{
 				Hue:        float32(d.SplitToningHighlightHue),
 				Saturation: float32(d.SplitToningHighlightSaturation),
 			},
-			Balance: float32(d.SplitToningBalance),
+			Global: ColorWheel{
+				Hue:        float32(d.ColorGradeGlobalHue),
+				Saturation: float32(d.ColorGradeGlobalSat),
+			},
+			Balance:  float32(d.SplitToningBalance),
+			Blending: float32(d.ColorGradeBlending),
 		},
 	}, nil
 }

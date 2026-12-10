@@ -1,6 +1,10 @@
 package color
 
-import "hpa/internal/preset"
+import (
+	"math"
+
+	"hpa/internal/preset"
+)
 
 // softLightChannel blends base with blend in [0, 1] using the Pegtop soft-light formula,
 // preserving pure black (0) and pure white (1) while gently tinting mid-to-shadow/highlight tones.
@@ -48,5 +52,29 @@ func ApplySplitToning(c RGB, cg preset.ColorGrading) RGB {
 	out := c
 	out = blendTint(out, cg.Shadows.Hue, cg.Shadows.Saturation, shadowWeight)
 	out = blendTint(out, cg.Highlights.Hue, cg.Highlights.Saturation, highlightWeight)
+	return out
+}
+
+// ApplyColorGradingMidtonesAndGlobal applies the Color Grading Midtones and Global
+// color wheels in sRGB space, shaped by ColorGradeBlending (0 to 100).
+func ApplyColorGradingMidtonesAndGlobal(c RGB, cg preset.ColorGrading) RGB {
+	if cg.Midtones.Saturation <= 0 && cg.Global.Saturation <= 0 {
+		return c
+	}
+
+	out := c
+	if cg.Midtones.Saturation > 0 {
+		luma := float64(clamp01(Luminance(out)))
+		// Smooth bell peaked at midtones (0.5) and zero at pure black/white.
+		bell := 4.0 * luma * (1.0 - luma)
+		blend := float64(clamp01(cg.Blending / 100.0))
+		power := 1.5 - 0.8*blend
+		midWeight := float32(math.Pow(bell, power))
+		out = blendTint(out, cg.Midtones.Hue, cg.Midtones.Saturation, midWeight)
+	}
+
+	if cg.Global.Saturation > 0 {
+		out = blendTint(out, cg.Global.Hue, cg.Global.Saturation, 1.0)
+	}
 	return out
 }

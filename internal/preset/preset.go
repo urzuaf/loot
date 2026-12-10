@@ -81,6 +81,9 @@ type ColorWheel struct {
 // ColorGrading holds Split Toning and Color Grading adjustments.
 type ColorGrading struct {
 	Shadows    ColorWheel
+	Midtones   ColorWheel
 	Highlights ColorWheel
+	Global     ColorWheel
 	Balance    float32 // -100 to +100
+	Blending   float32 // 0 to 100
 }
