@@ -43,8 +43,16 @@ type xmpDescription struct {
 	HueAdjustmentGreen     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentGreen,attr"`
 	HueAdjustmentAqua      xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentAqua,attr"`
 	HueAdjustmentBlue      xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentBlue,attr"`
-	HueAdjustmentPurple    xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentPurple,attr"`
-	HueAdjustmentMagenta   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentMagenta,attr"`
+	HueAdjustmentPurple        xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentPurple,attr"`
+	HueAdjustmentMagenta       xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentMagenta,attr"`
+	SaturationAdjustmentRed    xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentRed,attr"`
+	SaturationAdjustmentOrange xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentOrange,attr"`
+	SaturationAdjustmentYellow xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentYellow,attr"`
+	SaturationAdjustmentGreen  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentGreen,attr"`
+	SaturationAdjustmentAqua   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentAqua,attr"`
+	SaturationAdjustmentBlue   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentBlue,attr"`
+	SaturationAdjustmentPurple xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentPurple,attr"`
+	SaturationAdjustmentMagenta xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ SaturationAdjustmentMagenta,attr"`
 }
 
 type xmpAltText struct {
@@ -171,6 +179,16 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 				Blue:    float32(d.HueAdjustmentBlue),
 				Purple:  float32(d.HueAdjustmentPurple),
 				Magenta: float32(d.HueAdjustmentMagenta),
+			},
+			Saturation: HSLChannels{
+				Red:     float32(d.SaturationAdjustmentRed),
+				Orange:  float32(d.SaturationAdjustmentOrange),
+				Yellow:  float32(d.SaturationAdjustmentYellow),
+				Green:   float32(d.SaturationAdjustmentGreen),
+				Aqua:    float32(d.SaturationAdjustmentAqua),
+				Blue:    float32(d.SaturationAdjustmentBlue),
+				Purple:  float32(d.SaturationAdjustmentPurple),
+				Magenta: float32(d.SaturationAdjustmentMagenta),
 			},
 		},
 	}, nil

@@ -31,6 +31,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 		c = curve.Apply(c)
 		c = ApplyChannelCurves(c, curveR, curveG, curveB)
 		c = ApplyHSLHue(c, cfg.HSL.Hue)
+		c = ApplyHSLSaturation(c, cfg.HSL.Saturation)
 		return Clamp01(c)
 	}
 }

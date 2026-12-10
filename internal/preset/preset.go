@@ -66,5 +66,6 @@ func (c HSLChannels) IsZero() bool {
 
 // HSL holds per-color Hue, Saturation, and Luminance adjustments.
 type HSL struct {
-	Hue HSLChannels
+	Hue        HSLChannels
+	Saturation HSLChannels
 }

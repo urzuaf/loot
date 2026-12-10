@@ -165,3 +165,23 @@ func ApplyHSLHue(c RGB, hue preset.HSLChannels) RGB {
 	hsl.H = float32(wrapHue(float64(hsl.H) + shift))
 	return HSLToRGB(hsl)
 }
+
+// ApplyHSLSaturation scales the saturation of an sRGB color according to the
+// 8-band HSL Saturation sliders (-100 to +100). At -100 a color band becomes gray.
+func ApplyHSLSaturation(c RGB, sat preset.HSLChannels) RGB {
+	if sat.IsZero() {
+		return c
+	}
+
+	hsl := RGBToHSL(c)
+	if hsl.S < 1e-5 {
+		return c
+	}
+
+	factor := 1.0 + sampleHSLBands(float64(hsl.H), sat)/100.0
+	if factor < 0 {
+		factor = 0
+	}
+	hsl.S = clamp01(float32(float64(hsl.S) * factor))
+	return HSLToRGB(hsl)
+}

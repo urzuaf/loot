@@ -67,3 +67,25 @@ func TestApplyHSLHue(t *testing.T) {
 		t.Errorf("ApplyHSLHue(zero) = %+v, want identity %+v", got, sample)
 	}
 }
+
+func TestApplyHSLSaturation(t *testing.T) {
+	// Pure green (H=120) with Green=-100 should become completely gray (R=G=B).
+	green := RGB{R: 0.2, G: 0.8, B: 0.2}
+	desat := ApplyHSLSaturation(green, preset.HSLChannels{Green: -100})
+	if !almostEqual(desat.R, desat.G, 1e-5) || !almostEqual(desat.G, desat.B, 1e-5) {
+		t.Errorf("ApplyHSLSaturation(green, -100) = %+v, want gray", desat)
+	}
+
+	// Adjusting Green should leave pure Blue (H=240) untouched.
+	blue := RGB{R: 0.2, G: 0.2, B: 0.8}
+	if got := ApplyHSLSaturation(blue, preset.HSLChannels{Green: -100}); !almostEqualRGB(got, blue, 1e-5) {
+		t.Errorf("ApplyHSLSaturation(blue, Green=-100) = %+v, want unchanged %+v", got, blue)
+	}
+
+	// Positive saturation on a muted red should increase its HSL saturation.
+	mutedRed := RGB{R: 0.65, G: 0.45, B: 0.45}
+	boosted := ApplyHSLSaturation(mutedRed, preset.HSLChannels{Red: 50})
+	if RGBToHSL(boosted).S <= RGBToHSL(mutedRed).S {
+		t.Errorf("ApplyHSLSaturation(mutedRed, +50) should boost saturation: got %+v", boosted)
+	}
+}

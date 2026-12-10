@@ -36,7 +36,15 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:HueAdjustmentAqua="-7"
     crs:HueAdjustmentBlue="-5"
     crs:HueAdjustmentPurple="-33"
-    crs:HueAdjustmentMagenta="-20">
+    crs:HueAdjustmentMagenta="-20"
+    crs:SaturationAdjustmentRed="+10"
+    crs:SaturationAdjustmentOrange="-15"
+    crs:SaturationAdjustmentYellow="-25"
+    crs:SaturationAdjustmentGreen="-40"
+    crs:SaturationAdjustmentAqua="+5"
+    crs:SaturationAdjustmentBlue="+20"
+    crs:SaturationAdjustmentPurple="-10"
+    crs:SaturationAdjustmentMagenta="+30">
    <crs:Name>
     <rdf:Alt>
      <rdf:li xml:lang="x-default">Warm Sunset</rdf:li>
@@ -117,6 +125,13 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 	}
 	if p.HSL.Hue != wantHue {
 		t.Errorf("HSL.Hue = %+v, want %+v", p.HSL.Hue, wantHue)
+	}
+	wantSat := HSLChannels{
+		Red: 10, Orange: -15, Yellow: -25, Green: -40,
+		Aqua: 5, Blue: 20, Purple: -10, Magenta: 30,
+	}
+	if p.HSL.Saturation != wantSat {
+		t.Errorf("HSL.Saturation = %+v, want %+v", p.HSL.Saturation, wantSat)
 	}
 }
 
