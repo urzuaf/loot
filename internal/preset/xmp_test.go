@@ -1,0 +1,172 @@
+package preset
+
+import (
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func almostEqual(a, b float32) bool {
+	return math.Abs(float64(a-b)) < 1e-5
+}
+
+func TestParseXMP_AllSupportedFields(t *testing.T) {
+	const sample = `
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+    crs:IncrementalTemperature="+15"
+    crs:IncrementalTint="-7"
+    crs:Exposure2012="+1.25"
+    crs:Contrast2012="+17"
+    crs:Highlights2012="-60"
+    crs:Shadows2012="+80"
+    crs:Whites2012="+26"
+    crs:Blacks2012="-45"
+    crs:Vibrance="+48"
+    crs:Saturation="-20">
+   <crs:Name>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Warm Sunset</rdf:li>
+    </rdf:Alt>
+   </crs:Name>
+   <crs:ToneCurvePV2012>
+    <rdf:Seq>
+     <rdf:li>0, 9</rdf:li>
+     <rdf:li>255, 238</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>`
+
+	p, err := ParseXMP(strings.NewReader(sample))
+	if err != nil {
+		t.Fatalf("ParseXMP returned unexpected error: %v", err)
+	}
+
+	if p.Name != "Warm Sunset" {
+		t.Errorf("Name = %q, want %q", p.Name, "Warm Sunset")
+	}
+	if !almostEqual(p.WhiteBalance.Temperature, 15) {
+		t.Errorf("Temperature = %v, want 15", p.WhiteBalance.Temperature)
+	}
+	if !almostEqual(p.WhiteBalance.Tint, -7) {
+		t.Errorf("Tint = %v, want -7", p.WhiteBalance.Tint)
+	}
+	if !almostEqual(p.Tone.Exposure, 1.25) {
+		t.Errorf("Exposure = %v, want 1.25", p.Tone.Exposure)
+	}
+	if !almostEqual(p.Tone.Contrast, 17) || !almostEqual(p.Tone.Highlights, -60) ||
+		!almostEqual(p.Tone.Shadows, 80) || !almostEqual(p.Tone.Whites, 26) ||
+		!almostEqual(p.Tone.Blacks, -45) {
+		t.Errorf("unexpected Tone fields: %+v", p.Tone)
+	}
+	if len(p.Tone.Curve) != 2 || !almostEqual(p.Tone.Curve[0].Y, 9.0/255.0) || !almostEqual(p.Tone.Curve[1].Y, 238.0/255.0) {
+		t.Errorf("unexpected Tone.Curve: %+v", p.Tone.Curve)
+	}
+	if !almostEqual(p.Color.Vibrance, 48) {
+		t.Errorf("Vibrance = %v, want 48", p.Color.Vibrance)
+	}
+	if !almostEqual(p.Color.Saturation, -20) {
+		t.Errorf("Saturation = %v, want -20", p.Color.Saturation)
+	}
+}
+
+func TestParseXMP_MissingAndEmptyAttributesDefaultToZero(t *testing.T) {
+	const sample = `
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+    crs:Exposure2012="">
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>`
+
+	p, err := ParseXMP(strings.NewReader(sample))
+	if err != nil {
+		t.Fatalf("ParseXMP returned unexpected error: %v", err)
+	}
+
+	if p.Name != "" || p.Tone.Exposure != 0 || p.Color.Saturation != 0 ||
+		p.WhiteBalance.Temperature != 0 || p.WhiteBalance.Tint != 0 {
+		t.Errorf("expected neutral zero preset, got %+v", p)
+	}
+}
+
+func TestParseXMP_Errors(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{
+			name:  "invalid XML",
+			input: "<x:xmpmeta><broken>",
+		},
+		{
+			name: "missing rdf:Description",
+			input: `<x:xmpmeta xmlns:x="adobe:ns:meta/">
+				<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"></rdf:RDF>
+			</x:xmpmeta>`,
+		},
+		{
+			name: "invalid float attribute",
+			input: `<x:xmpmeta xmlns:x="adobe:ns:meta/">
+				<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+					<rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="abc"/>
+				</rdf:RDF>
+			</x:xmpmeta>`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ParseXMP(strings.NewReader(tc.input)); err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
+			}
+		})
+	}
+}
+
+func TestLoadXMP_RealPresetFile(t *testing.T) {
+	path := filepath.Join("..", "..", "TestData", "xmp", "emerald-spire-warmth-mobile-and-desktop-lightroom-presets.xmp")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		t.Skipf("skipping local preset test: %s not present", path)
+	}
+
+	p, err := LoadXMP(path)
+	if err != nil {
+		t.Fatalf("LoadXMP returned unexpected error: %v", err)
+	}
+
+	const wantName = "PRESETOK.COM - emerald-spire-warmth"
+	if p.Name != wantName {
+		t.Errorf("Name = %q, want %q", p.Name, wantName)
+	}
+	if !almostEqual(p.WhiteBalance.Temperature, 0) {
+		t.Errorf("Temperature = %v, want 0", p.WhiteBalance.Temperature)
+	}
+	if !almostEqual(p.WhiteBalance.Tint, 0) {
+		t.Errorf("Tint = %v, want 0", p.WhiteBalance.Tint)
+	}
+	if !almostEqual(p.Tone.Exposure, 2.37) {
+		t.Errorf("Exposure = %v, want 2.37", p.Tone.Exposure)
+	}
+	if !almostEqual(p.Tone.Contrast, 17) || !almostEqual(p.Tone.Highlights, -60) || !almostEqual(p.Tone.Shadows, 80) {
+		t.Errorf("unexpected Tone values: %+v", p.Tone)
+	}
+	if len(p.Tone.Curve) != 4 {
+		t.Errorf("len(Tone.Curve) = %d, want 4", len(p.Tone.Curve))
+	}
+	if !almostEqual(p.Color.Vibrance, 48) {
+		t.Errorf("Vibrance = %v, want 48", p.Color.Vibrance)
+	}
+	if !almostEqual(p.Color.Saturation, 8) {
+		t.Errorf("Saturation = %v, want 8", p.Color.Saturation)
+	}
+}

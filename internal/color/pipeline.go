@@ -1,0 +1,31 @@
+package color
+
+import "hpa/internal/preset"
+
+// BuildPipeline returns a sRGB -> sRGB color transform function configured
+// from the given Preset. Passing nil returns an identity transform.
+func BuildPipeline(p *preset.Preset) func(RGB) RGB {
+	if p == nil {
+		return func(c RGB) RGB { return c }
+	}
+
+	cfg := *p
+	curve := NewToneCurve(cfg.Tone.Curve)
+
+	return func(in RGB) RGB {
+		// Linear-light stage.
+		c := SRGBToLinear(in)
+		c = ApplyWhiteBalance(c, cfg.WhiteBalance.Temperature, cfg.WhiteBalance.Tint)
+		c = ApplyExposure(c, cfg.Tone.Exposure)
+		c = ApplyToneRecovery(c, cfg.Tone.Highlights, cfg.Tone.Shadows, cfg.Tone.Whites, cfg.Tone.Blacks)
+		c = ApplyVibrance(c, cfg.Color.Vibrance)
+		c = ApplySaturation(c, cfg.Color.Saturation)
+		c = Clamp01(c)
+
+		// Perceptual (sRGB) stage.
+		c = LinearToSRGB(c)
+		c = ApplyContrast(c, cfg.Tone.Contrast)
+		c = curve.Apply(c)
+		return Clamp01(c)
+	}
+}

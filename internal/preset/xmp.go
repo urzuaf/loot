@@ -1,0 +1,154 @@
+package preset
+
+import (
+	"encoding/xml"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// xmpMeta mirrors the outer Adobe XMP/RDF XML envelope.
+// Keeping XML tags in unexported structs isolates the rest of the codebase
+// from Adobe's file format details.
+type xmpMeta struct {
+	RDF xmpRDF `xml:"http://www.w3.org/1999/02/22-rdf-syntax-ns# RDF"`
+}
+
+type xmpRDF struct {
+	Description *xmpDescription `xml:"http://www.w3.org/1999/02/22-rdf-syntax-ns# Description"`
+}
+
+type xmpDescription struct {
+	Name          xmpAltText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Name"`
+	ToneCurve2012 xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012"`
+
+	IncrementalTemperature xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ IncrementalTemperature,attr"`
+	IncrementalTint        xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ IncrementalTint,attr"`
+	Exposure2012           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Exposure2012,attr"`
+	Contrast2012           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Contrast2012,attr"`
+	Highlights2012         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Highlights2012,attr"`
+	Shadows2012            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Shadows2012,attr"`
+	Whites2012             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Whites2012,attr"`
+	Blacks2012             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Blacks2012,attr"`
+	Vibrance               xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Vibrance,attr"`
+	Saturation             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Saturation,attr"`
+}
+
+type xmpAltText struct {
+	Alt xmpRDFList `xml:"http://www.w3.org/1999/02/22-rdf-syntax-ns# Alt"`
+}
+
+type xmpSeqText struct {
+	Seq xmpRDFList `xml:"http://www.w3.org/1999/02/22-rdf-syntax-ns# Seq"`
+}
+
+type xmpRDFList struct {
+	Items []string `xml:"http://www.w3.org/1999/02/22-rdf-syntax-ns# li"`
+}
+
+func (a xmpAltText) first() string {
+	for _, item := range a.Alt.Items {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func parseCurvePoints(items []string) ([]CurvePoint, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	points := make([]CurvePoint, 0, len(items))
+	for _, item := range items {
+		parts := strings.Split(item, ",")
+		if len(parts) != 2 {
+			return nil, fmt.Errorf("invalid curve point %q", item)
+		}
+		x, err := strconv.ParseFloat(strings.TrimSpace(parts[0]), 32)
+		if err != nil {
+			return nil, fmt.Errorf("invalid curve X in %q: %w", item, err)
+		}
+		y, err := strconv.ParseFloat(strings.TrimSpace(parts[1]), 32)
+		if err != nil {
+			return nil, fmt.Errorf("invalid curve Y in %q: %w", item, err)
+		}
+		points = append(points, CurvePoint{
+			X: float32(x / 255.0),
+			Y: float32(y / 255.0),
+		})
+	}
+	return points, nil
+}
+
+// xmpFloat decodes numeric XMP attributes such as "+2.37", "-10", or "".
+type xmpFloat float32
+
+func (f *xmpFloat) UnmarshalText(text []byte) error {
+	s := strings.TrimSpace(string(text))
+	if s == "" {
+		*f = 0
+		return nil
+	}
+	v, err := strconv.ParseFloat(s, 32)
+	if err != nil {
+		return fmt.Errorf("invalid float value %q: %w", s, err)
+	}
+	*f = xmpFloat(v)
+	return nil
+}
+
+// ParseXMP decodes an Adobe Lightroom .xmp preset from r into a Preset.
+func ParseXMP(r io.Reader) (*Preset, error) {
+	var meta xmpMeta
+	if err := xml.NewDecoder(r).Decode(&meta); err != nil {
+		return nil, fmt.Errorf("decoding XMP: %w", err)
+	}
+	if meta.RDF.Description == nil {
+		return nil, fmt.Errorf("decoding XMP: missing rdf:Description element")
+	}
+
+	d := meta.RDF.Description
+	curve, err := parseCurvePoints(d.ToneCurve2012.Seq.Items)
+	if err != nil {
+		return nil, fmt.Errorf("decoding XMP tone curve: %w", err)
+	}
+
+	return &Preset{
+		Name: d.Name.first(),
+		WhiteBalance: WhiteBalance{
+			Temperature: float32(d.IncrementalTemperature),
+			Tint:        float32(d.IncrementalTint),
+		},
+		Tone: Tone{
+			Exposure:   float32(d.Exposure2012),
+			Contrast:   float32(d.Contrast2012),
+			Highlights: float32(d.Highlights2012),
+			Shadows:    float32(d.Shadows2012),
+			Whites:     float32(d.Whites2012),
+			Blacks:     float32(d.Blacks2012),
+			Curve:      curve,
+		},
+		Color: Color{
+			Vibrance:   float32(d.Vibrance),
+			Saturation: float32(d.Saturation),
+		},
+	}, nil
+}
+
+// LoadXMP reads and parses an Adobe Lightroom .xmp preset file from disk.
+func LoadXMP(path string) (*Preset, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("opening XMP file %s: %w", path, err)
+	}
+	defer f.Close()
+
+	p, err := ParseXMP(f)
+	if err != nil {
+		return nil, fmt.Errorf("parsing XMP file %s: %w", path, err)
+	}
+	return p, nil
+}

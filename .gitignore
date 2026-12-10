@@ -1,0 +1,21 @@
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Build artifacts
+/hpa
+*.exe
+*.test
+*.out
+
+# Local test data, personal docs & third-party presets (never commit copyrighted presets)
+TestData/
+inputs/
+cubes/
+test_command.sh
+CONTEXT.md
+GLOSARIO.md
+ROADMAP.md

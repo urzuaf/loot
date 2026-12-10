@@ -1,0 +1,293 @@
+package library
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"hpa/internal/color"
+	"hpa/internal/lut"
+	"hpa/internal/meta"
+	"hpa/internal/preset"
+)
+
+// DefaultDirs returns the default user-level presets and cache directories
+// under the user's home directory (~/.hpa/presets and ~/.hpa/cache).
+func DefaultDirs() (presetsDir, cacheDir string, err error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", "", fmt.Errorf("resolving user home directory: %w", err)
+	}
+	base := filepath.Join(home, meta.HomeDirName)
+	return filepath.Join(base, meta.PresetsDirName), filepath.Join(base, meta.CacheDirName), nil
+}
+
+// SyncOptions configures how a preset library is synchronized.
+type SyncOptions struct {
+	PresetsDir    string
+	CacheDir      string
+	LUTSize       int
+	EngineVersion string
+}
+
+// Entry represents a single synchronized preset ready for CLI or UI consumption.
+type Entry struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	RelPath  string `json:"rel_path"`
+	XMPPath  string `json:"xmp_path"`
+	CubePath string `json:"cube_path"`
+}
+
+// FileError records a non-fatal error encountered while processing a specific preset.
+type FileError struct {
+	RelPath string
+	Err     error
+}
+
+// SyncResult summarizes a Sync run and holds the sorted list of ready presets.
+type SyncResult struct {
+	Entries   []Entry
+	Generated int
+	Cached    int
+	Removed   int
+	Errors    []FileError
+}
+
+type cacheIndex struct {
+	EngineVersion string                `json:"engine_version"`
+	LUTSize       int                   `json:"lut_size"`
+	Files         map[string]cacheEntry `json:"files"`
+}
+
+type cacheEntry struct {
+	Name     string `json:"name"`
+	ModTime  int64  `json:"mod_time"`
+	Size     int64  `json:"size"`
+	SHA256   string `json:"sha256"`
+	CubeFile string `json:"cube_file"`
+}
+
+// Sync scans opts.PresetsDir for .xmp files and ensures up-to-date .cube files
+// exist in opts.CacheDir, using index.json to skip unchanged presets.
+func Sync(opts SyncOptions) (*SyncResult, error) {
+	if opts.PresetsDir == "" || opts.CacheDir == "" {
+		return nil, fmt.Errorf("presets and cache directories must be set")
+	}
+	if opts.LUTSize <= 0 {
+		opts.LUTSize = meta.DefaultLUTSize
+	}
+	if opts.EngineVersion == "" {
+		opts.EngineVersion = meta.EngineVersion
+	}
+
+	if err := os.MkdirAll(opts.PresetsDir, 0o755); err != nil {
+		return nil, fmt.Errorf("creating presets directory %s: %w", opts.PresetsDir, err)
+	}
+	if err := os.MkdirAll(opts.CacheDir, 0o755); err != nil {
+		return nil, fmt.Errorf("creating cache directory %s: %w", opts.CacheDir, err)
+	}
+
+	oldIdx := loadIndex(filepath.Join(opts.CacheDir, meta.CacheIndexFilename))
+	engineChanged := oldIdx.EngineVersion != opts.EngineVersion || oldIdx.LUTSize != opts.LUTSize
+
+	newIdx := cacheIndex{
+		EngineVersion: opts.EngineVersion,
+		LUTSize:       opts.LUTSize,
+		Files:         make(map[string]cacheEntry),
+	}
+
+	res := &SyncResult{}
+	activeCubes := make(map[string]bool)
+
+	walkErr := filepath.WalkDir(opts.PresetsDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.EqualFold(filepath.Ext(d.Name()), ".xmp") {
+			return nil
+		}
+
+		rel, err := filepath.Rel(opts.PresetsDir, path)
+		if err != nil {
+			res.Errors = append(res.Errors, FileError{RelPath: path, Err: err})
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+
+		info, err := d.Info()
+		if err != nil {
+			res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
+			return nil
+		}
+
+		modTime := info.ModTime().UnixNano()
+		size := info.Size()
+
+		// Fast path: engine, mod_time, size match and the cached .cube still exists.
+		if !engineChanged {
+			if prev, ok := oldIdx.Files[rel]; ok && prev.ModTime == modTime && prev.Size == size {
+				cubePath := filepath.Join(opts.CacheDir, prev.CubeFile)
+				if fileExists(cubePath) {
+					newIdx.Files[rel] = prev
+					activeCubes[prev.CubeFile] = true
+					res.Cached++
+					res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, prev))
+					return nil
+				}
+			}
+		}
+
+		// Read file and compute content hash.
+		data, err := os.ReadFile(path)
+		if err != nil {
+			res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
+			return nil
+		}
+		sum := sha256Hex(data)
+
+		// Content-hash fast path: file was touched/copied with identical bytes.
+		if !engineChanged {
+			if prev, ok := oldIdx.Files[rel]; ok && prev.SHA256 == sum {
+				cubePath := filepath.Join(opts.CacheDir, prev.CubeFile)
+				if fileExists(cubePath) {
+					prev.ModTime = modTime
+					prev.Size = size
+					newIdx.Files[rel] = prev
+					activeCubes[prev.CubeFile] = true
+					res.Cached++
+					res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, prev))
+					return nil
+				}
+			}
+		}
+
+		// Cache miss: parse .xmp and generate .cube.
+		p, err := preset.ParseXMP(strings.NewReader(string(data)))
+		if err != nil {
+			res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
+			return nil
+		}
+
+		name := p.Name
+		if name == "" {
+			name = strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+		}
+
+		cubeFile := cubeFilename(rel, sum)
+		cubePath := filepath.Join(opts.CacheDir, cubeFile)
+
+		c := lut.Generate(opts.LUTSize, color.BuildPipeline(p))
+		content := lut.ToDotCube(c, name)
+		if err := os.WriteFile(cubePath, []byte(content), 0o644); err != nil {
+			res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
+			return nil
+		}
+
+		entry := cacheEntry{
+			Name:     name,
+			ModTime:  modTime,
+			Size:     size,
+			SHA256:   sum,
+			CubeFile: cubeFile,
+		}
+		newIdx.Files[rel] = entry
+		activeCubes[cubeFile] = true
+		res.Generated++
+		res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, entry))
+		return nil
+	})
+	if walkErr != nil {
+		return nil, fmt.Errorf("scanning presets directory %s: %w", opts.PresetsDir, walkErr)
+	}
+
+	// Clean up obsolete .cube files from deleted or updated presets.
+	for rel, prev := range oldIdx.Files {
+		if _, stillPresent := newIdx.Files[rel]; !stillPresent {
+			res.Removed++
+		}
+		if prev.CubeFile != "" && !activeCubes[prev.CubeFile] {
+			_ = os.Remove(filepath.Join(opts.CacheDir, prev.CubeFile))
+		}
+	}
+
+	if err := saveIndex(filepath.Join(opts.CacheDir, meta.CacheIndexFilename), newIdx); err != nil {
+		return nil, fmt.Errorf("saving cache index: %w", err)
+	}
+
+	sort.Slice(res.Entries, func(i, j int) bool {
+		li := strings.ToLower(res.Entries[i].Name)
+		lj := strings.ToLower(res.Entries[j].Name)
+		if li != lj {
+			return li < lj
+		}
+		return res.Entries[i].RelPath < res.Entries[j].RelPath
+	})
+
+	return res, nil
+}
+
+func buildEntry(rel, xmpPath, cubePath string, c cacheEntry) Entry {
+	return Entry{
+		ID:       strings.TrimSuffix(c.CubeFile, ".cube"),
+		Name:     c.Name,
+		RelPath:  rel,
+		XMPPath:  xmpPath,
+		CubePath: cubePath,
+	}
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func cubeFilename(relPath, contentHash string) string {
+	h := sha256.Sum256([]byte(relPath + "\x00" + contentHash))
+	return hex.EncodeToString(h[:8]) + ".cube"
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func loadIndex(path string) cacheIndex {
+	empty := cacheIndex{Files: make(map[string]cacheEntry)}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return empty
+	}
+	var idx cacheIndex
+	if err := json.Unmarshal(data, &idx); err != nil {
+		return empty
+	}
+	if idx.Files == nil {
+		idx.Files = make(map[string]cacheEntry)
+	}
+	return idx
+}
+
+func saveIndex(path string, idx cacheIndex) error {
+	data, err := json.MarshalIndent(idx, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmpPath := path + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}

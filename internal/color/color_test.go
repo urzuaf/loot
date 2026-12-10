@@ -1,0 +1,207 @@
+package color
+
+import (
+	"math"
+	"testing"
+
+	"hpa/internal/preset"
+)
+
+func almostEqual(a, b, eps float32) bool {
+	return math.Abs(float64(a-b)) <= float64(eps)
+}
+
+func almostEqualRGB(a, b RGB, eps float32) bool {
+	return almostEqual(a.R, b.R, eps) &&
+		almostEqual(a.G, b.G, eps) &&
+		almostEqual(a.B, b.B, eps)
+}
+
+func TestSRGBLinearRoundTrip(t *testing.T) {
+	samples := []float32{0, 0.01, 0.04045, 0.1, 0.18, 0.5, 0.75, 1.0}
+	for _, s := range samples {
+		lin := SRGBToLinearChannel(s)
+		back := LinearToSRGBChannel(lin)
+		if !almostEqual(back, s, 1e-5) {
+			t.Errorf("round-trip failed for %.5f: linear=%.6f back=%.6f", s, lin, back)
+		}
+	}
+}
+
+func TestSRGBMidpointInLinear(t *testing.T) {
+	got := SRGBToLinearChannel(0.5)
+	const want = 0.214041
+	if !almostEqual(got, want, 1e-4) {
+		t.Errorf("SRGBToLinearChannel(0.5) = %.6f, want ~%.6f", got, want)
+	}
+}
+
+func TestApplyExposure(t *testing.T) {
+	in := RGB{R: 0.2, G: 0.3, B: 0.4}
+
+	if got := ApplyExposure(in, 0); !almostEqualRGB(got, in, 1e-6) {
+		t.Errorf("Exposure 0 = %+v, want %+v", got, in)
+	}
+
+	wantPlus1 := RGB{R: 0.4, G: 0.6, B: 0.8}
+	if got := ApplyExposure(in, 1); !almostEqualRGB(got, wantPlus1, 1e-6) {
+		t.Errorf("Exposure +1 = %+v, want %+v", got, wantPlus1)
+	}
+
+	wantMinus1 := RGB{R: 0.1, G: 0.15, B: 0.2}
+	if got := ApplyExposure(in, -1); !almostEqualRGB(got, wantMinus1, 1e-6) {
+		t.Errorf("Exposure -1 = %+v, want %+v", got, wantMinus1)
+	}
+}
+
+func TestApplyWhiteBalance(t *testing.T) {
+	gray := RGB{R: 0.5, G: 0.5, B: 0.5}
+
+	if got := ApplyWhiteBalance(gray, 0, 0); !almostEqualRGB(got, gray, 1e-6) {
+		t.Errorf("Neutral WB = %+v, want %+v", got, gray)
+	}
+
+	warm := ApplyWhiteBalance(gray, 50, 0)
+	if warm.R <= warm.B {
+		t.Errorf("Warm WB should boost red over blue, got %+v", warm)
+	}
+	if !almostEqual(Luminance(warm), Luminance(gray), 1e-5) {
+		t.Errorf("Warm WB should preserve gray luminance: got %.6f, want %.6f", Luminance(warm), Luminance(gray))
+	}
+
+	cool := ApplyWhiteBalance(gray, -50, 0)
+	if cool.B <= cool.R {
+		t.Errorf("Cool WB should boost blue over red, got %+v", cool)
+	}
+
+	magenta := ApplyWhiteBalance(gray, 0, 50)
+	if magenta.G >= magenta.R || magenta.G >= magenta.B {
+		t.Errorf("Positive tint should shift toward magenta (lower green), got %+v", magenta)
+	}
+
+	green := ApplyWhiteBalance(gray, 0, -50)
+	if green.G <= green.R || green.G <= green.B {
+		t.Errorf("Negative tint should shift toward green (higher green), got %+v", green)
+	}
+}
+
+func TestApplySaturation(t *testing.T) {
+	in := RGB{R: 0.8, G: 0.3, B: 0.1}
+	inLuma := Luminance(in)
+
+	if got := ApplySaturation(in, 0); !almostEqualRGB(got, in, 1e-6) {
+		t.Errorf("Saturation 0 = %+v, want %+v", got, in)
+	}
+
+	bw := ApplySaturation(in, -100)
+	wantBW := RGB{R: inLuma, G: inLuma, B: inLuma}
+	if !almostEqualRGB(bw, wantBW, 1e-6) {
+		t.Errorf("Saturation -100 = %+v, want grayscale %+v", bw, wantBW)
+	}
+
+	boosted := ApplySaturation(in, 50)
+	if boosted.R <= in.R || boosted.B >= in.B {
+		t.Errorf("Saturation +50 should push channels away from luma, got %+v from %+v", boosted, in)
+	}
+	if !almostEqual(Luminance(boosted), inLuma, 1e-5) {
+		t.Errorf("Saturation +50 should preserve luminance: got %.6f, want %.6f", Luminance(boosted), inLuma)
+	}
+}
+
+func TestBuildPipeline_Identity(t *testing.T) {
+	samples := []RGB{
+		{R: 0, G: 0, B: 0},
+		{R: 0.2, G: 0.5, B: 0.8},
+		{R: 0.5, G: 0.5, B: 0.5},
+		{R: 1, G: 1, B: 1},
+	}
+
+	neutral := BuildPipeline(&preset.Preset{})
+	nilPipe := BuildPipeline(nil)
+
+	for _, c := range samples {
+		if got := neutral(c); !almostEqualRGB(got, c, 1e-5) {
+			t.Errorf("neutral pipeline(%+v) = %+v, want identity", c, got)
+		}
+		if got := nilPipe(c); !almostEqualRGB(got, c, 1e-6) {
+			t.Errorf("nil pipeline(%+v) = %+v, want identity", c, got)
+		}
+	}
+}
+
+func TestApplyContrast(t *testing.T) {
+	mid := RGB{R: 0.5, G: 0.5, B: 0.5}
+	if got := ApplyContrast(mid, 50); !almostEqualRGB(got, mid, 1e-5) {
+		t.Errorf("Contrast should keep 0.5 fixed, got %+v", got)
+	}
+
+	shadow := RGB{R: 0.25, G: 0.25, B: 0.25}
+	highlight := RGB{R: 0.75, G: 0.75, B: 0.75}
+	if got := ApplyContrast(shadow, 50); got.R >= shadow.R {
+		t.Errorf("Positive contrast should darken shadows, got %+v", got)
+	}
+	if got := ApplyContrast(highlight, 50); got.R <= highlight.R {
+		t.Errorf("Positive contrast should brighten highlights, got %+v", got)
+	}
+}
+
+func TestApplyToneRecovery(t *testing.T) {
+	bright := RGB{R: 1.5, G: 1.5, B: 1.5}
+	recovered := ApplyToneRecovery(bright, -60, 0, 0, 0)
+	if recovered.R >= bright.R {
+		t.Errorf("Negative highlights should pull down bright values, got %+v", recovered)
+	}
+
+	dark := RGB{R: 0.05, G: 0.05, B: 0.05}
+	lifted := ApplyToneRecovery(dark, 0, 80, 0, 0)
+	if lifted.R <= dark.R {
+		t.Errorf("Positive shadows should lift dark values, got %+v", lifted)
+	}
+}
+
+func TestApplyVibrance(t *testing.T) {
+	muted := RGB{R: 0.55, G: 0.5, B: 0.45}
+	vivid := RGB{R: 0.9, G: 0.1, B: 0.05}
+
+	mutedOut := ApplyVibrance(muted, 50)
+	vividOut := ApplyVibrance(vivid, 50)
+
+	mutedDelta := math.Abs(float64(mutedOut.R - muted.R))
+	vividDelta := math.Abs(float64(vividOut.R - vivid.R))
+	if mutedDelta <= 0 {
+		t.Errorf("Vibrance should boost muted colors, got %+v", mutedOut)
+	}
+	if vividDelta >= mutedDelta*2 {
+		t.Errorf("Vibrance should protect already-vivid colors relative to muted ones")
+	}
+}
+
+func TestToneCurve_MatteLook(t *testing.T) {
+	tc := NewToneCurve([]preset.CurvePoint{
+		{X: 0, Y: 9.0 / 255.0},
+		{X: 65.0 / 255.0, Y: 65.0 / 255.0},
+		{X: 192.0 / 255.0, Y: 192.0 / 255.0},
+		{X: 1, Y: 238.0 / 255.0},
+	})
+
+	if got := tc.Eval(0); !almostEqual(got, 9.0/255.0, 1e-4) {
+		t.Errorf("tc.Eval(0) = %.5f, want %.5f", got, 9.0/255.0)
+	}
+	if got := tc.Eval(1); !almostEqual(got, 238.0/255.0, 1e-4) {
+		t.Errorf("tc.Eval(1) = %.5f, want %.5f", got, 238.0/255.0)
+	}
+	if got := tc.Eval(0.5); !almostEqual(got, 0.5, 1e-2) {
+		t.Errorf("tc.Eval(0.5) = %.5f, want ~0.5", got)
+	}
+
+	// Verify strict monotonicity across [0, 1].
+	prev := float32(-1)
+	for i := 0; i <= 100; i++ {
+		x := float32(i) / 100.0
+		y := tc.Eval(x)
+		if y < prev {
+			t.Fatalf("ToneCurve is not monotonic at x=%.2f: %.5f < %.5f", x, y, prev)
+		}
+		prev = y
+	}
+}
