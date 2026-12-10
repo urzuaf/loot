@@ -117,6 +117,12 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
      <rdf:li>255, 230</rdf:li>
     </rdf:Seq>
    </crs:ToneCurvePV2012Blue>
+   <crs:PointColors>
+    <rdf:Seq>
+     <rdf:li>-1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000</rdf:li>
+     <rdf:li>120.0, 0.8, 0.5, 0.25, -0.3, 0.1, 0.5</rdf:li>
+    </rdf:Seq>
+   </crs:PointColors>
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>`
@@ -171,6 +177,10 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 	}
 	if !p.Color.Grayscale || !almostEqual(p.Color.GrayMixer.Red, 25) || !almostEqual(p.Color.GrayMixer.Blue, -40) {
 		t.Errorf("unexpected Grayscale/GrayMixer: %+v", p.Color)
+	}
+	if len(p.Color.PointColors) != 1 || !almostEqual(p.Color.PointColors[0].SrcHue, 120) ||
+		!almostEqual(p.Color.PointColors[0].HueShift, 0.25) {
+		t.Errorf("unexpected PointColors: %+v", p.Color.PointColors)
 	}
 	wantHue := HSLChannels{
 		Red: -9, Orange: -12, Yellow: -18, Green: 5,

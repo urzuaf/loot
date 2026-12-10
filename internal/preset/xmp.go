@@ -26,6 +26,7 @@ type xmpDescription struct {
 	ToneCurve2012Red   xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012Red"`
 	ToneCurve2012Green xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012Green"`
 	ToneCurve2012Blue  xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012Blue"`
+	PointColors        xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ PointColors"`
 
 	WhiteBalance             string   `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ WhiteBalance,attr"`
 	Temperature              xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Temperature,attr"`
@@ -150,6 +151,44 @@ func parseCurvePoints(items []string) ([]CurvePoint, error) {
 	return points, nil
 }
 
+func parsePointColors(items []string) ([]PointColor, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	var out []PointColor
+	for _, item := range items {
+		parts := strings.Split(item, ",")
+		if len(parts) < 7 {
+			return nil, fmt.Errorf("invalid point color entry with %d fields", len(parts))
+		}
+		vals := make([]float32, 7)
+		for i := 0; i < 7; i++ {
+			v, err := strconv.ParseFloat(strings.TrimSpace(parts[i]), 32)
+			if err != nil {
+				return nil, fmt.Errorf("invalid point color float %q: %w", parts[i], err)
+			}
+			vals[i] = float32(v)
+		}
+		// Lightroom uses -1.000000 as a placeholder for inactive swatches.
+		if vals[0] < 0 {
+			continue
+		}
+		if vals[3] == 0 && vals[4] == 0 && vals[5] == 0 {
+			continue
+		}
+		out = append(out, PointColor{
+			SrcHue:      vals[0],
+			SrcSat:      vals[1],
+			SrcLum:      vals[2],
+			HueShift:    vals[3],
+			SatShift:    vals[4],
+			LumShift:    vals[5],
+			RangeAmount: vals[6],
+		})
+	}
+	return out, nil
+}
+
 // xmpFloat decodes numeric XMP attributes such as "+2.37", "-10", or "".
 type xmpFloat float32
 
@@ -210,6 +249,10 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decoding XMP blue tone curve: %w", err)
 	}
+	pointColors, err := parsePointColors(d.PointColors.Seq.Items)
+	if err != nil {
+		return nil, fmt.Errorf("decoding XMP point colors: %w", err)
+	}
 
 	return &Preset{
 		Name: d.Name.first(),
@@ -242,9 +285,10 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 			CurveBlue:  curveB,
 		},
 		Color: Color{
-			Vibrance:   float32(d.Vibrance),
-			Saturation: float32(d.Saturation),
-			Grayscale:  bool(d.ConvertToGrayscale),
+			Vibrance:    float32(d.Vibrance),
+			Saturation:  float32(d.Saturation),
+			PointColors: pointColors,
+			Grayscale:   bool(d.ConvertToGrayscale),
 			GrayMixer: HSLChannels{
 				Red:     float32(d.GrayMixerRed),
 				Orange:  float32(d.GrayMixerOrange),

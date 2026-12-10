@@ -65,11 +65,25 @@ type Tone struct {
 	CurveBlue  []CurvePoint
 }
 
+// PointColor represents a single Lightroom Point Color swatch targeting a specific
+// (SrcHue, SrcSat, SrcLum) color with smooth falloff.
+type PointColor struct {
+	SrcHue      float32 // 0 to 360 degrees
+	SrcSat      float32 // 0 to 1
+	SrcLum      float32 // 0 to 1
+	HueShift    float32 // -1 to +1
+	SatShift    float32 // -1 to +1
+	LumShift    float32 // -1 to +1
+	RangeAmount float32 // 0 to 1
+}
+
 // Color holds global color adjustments.
 type Color struct {
 	// Vibrance and Saturation are relative adjustments, typically -100 to +100.
 	Vibrance   float32
 	Saturation float32
+	// PointColors holds active Lightroom Point Color swatches.
+	PointColors []PointColor
 	// Grayscale enables Black & White mode using GrayMixer channel weights.
 	Grayscale bool
 	GrayMixer HSLChannels
