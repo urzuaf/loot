@@ -62,6 +62,10 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:ColorGradeMidtoneSat="15"
     crs:ColorGradeGlobalHue="200"
     crs:ColorGradeGlobalSat="10"
+    crs:ColorGradeShadowLum="-12"
+    crs:ColorGradeMidtoneLum="+8"
+    crs:ColorGradeHighlightLum="-5"
+    crs:ColorGradeGlobalLum="+3"
     crs:ColorGradeBlending="80">
    <crs:Name>
     <rdf:Alt>
@@ -163,6 +167,8 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 		!almostEqual(p.ColorGrading.Balance, -15) ||
 		!almostEqual(p.ColorGrading.Midtones.Hue, 120) || !almostEqual(p.ColorGrading.Midtones.Saturation, 15) ||
 		!almostEqual(p.ColorGrading.Global.Hue, 200) || !almostEqual(p.ColorGrading.Global.Saturation, 10) ||
+		!almostEqual(p.ColorGrading.Shadows.Luminance, -12) || !almostEqual(p.ColorGrading.Midtones.Luminance, 8) ||
+		!almostEqual(p.ColorGrading.Highlights.Luminance, -5) || !almostEqual(p.ColorGrading.Global.Luminance, 3) ||
 		!almostEqual(p.ColorGrading.Blending, 80) {
 		t.Errorf("unexpected ColorGrading: %+v", p.ColorGrading)
 	}

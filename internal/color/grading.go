@@ -78,3 +78,50 @@ func ApplyColorGradingMidtonesAndGlobal(c RGB, cg preset.ColorGrading) RGB {
 	}
 	return out
 }
+
+// ApplyColorGradingLuminance applies the per-zone Color Grading luminance sliders
+// (Shadows, Midtones, Highlights, Global) in sRGB space.
+func ApplyColorGradingLuminance(c RGB, cg preset.ColorGrading) RGB {
+	if cg.Shadows.Luminance == 0 && cg.Midtones.Luminance == 0 &&
+		cg.Highlights.Luminance == 0 && cg.Global.Luminance == 0 {
+		return c
+	}
+
+	luma := clamp01(Luminance(c))
+	pivot := 0.5 - (cg.Balance/100.0)*0.35
+	if pivot < 0.1 {
+		pivot = 0.1
+	} else if pivot > 0.9 {
+		pivot = 0.9
+	}
+
+	wShadow := clamp01(1.0 - luma/pivot)
+	wHighlight := clamp01((luma - pivot) / (1.0 - pivot))
+	wMid := float32(4.0 * float64(luma) * (1.0 - float64(luma)))
+
+	const maxShift = 0.25
+	delta := maxShift * (cg.Shadows.Luminance*wShadow +
+		cg.Midtones.Luminance*wMid +
+		cg.Highlights.Luminance*wHighlight +
+		cg.Global.Luminance) / 100.0
+
+	if delta > 0.8 {
+		delta = 0.8
+	} else if delta < -0.8 {
+		delta = -0.8
+	}
+
+	shift := func(v float32) float32 {
+		v = clamp01(v)
+		if delta > 0 {
+			return clamp01(v + (1-v)*delta)
+		}
+		return clamp01(v * (1 + delta))
+	}
+
+	return RGB{
+		R: shift(c.R),
+		G: shift(c.G),
+		B: shift(c.B),
+	}
+}

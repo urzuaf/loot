@@ -76,6 +76,7 @@ type HSL struct {
 type ColorWheel struct {
 	Hue        float32 // 0 to 360 degrees
 	Saturation float32 // 0 to 100
+	Luminance  float32 // -100 to +100
 }
 
 // ColorGrading holds Split Toning and Color Grading adjustments.

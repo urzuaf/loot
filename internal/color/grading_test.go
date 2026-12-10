@@ -67,3 +67,23 @@ func TestApplyColorGradingMidtonesAndGlobal(t *testing.T) {
 		t.Errorf("cool global tint should shift both dark (%+v) and bright (%+v) toward blue", gotDark, gotBright)
 	}
 }
+
+func TestApplyColorGradingLuminance(t *testing.T) {
+	dark := RGB{R: 0.2, G: 0.2, B: 0.2}
+	bright := RGB{R: 0.8, G: 0.8, B: 0.8}
+
+	// Positive shadow luminance lifts shadows without touching bright highlights.
+	cgShadow := preset.ColorGrading{Shadows: preset.ColorWheel{Luminance: 60}}
+	if got := ApplyColorGradingLuminance(dark, cgShadow); got.R <= dark.R {
+		t.Errorf("positive shadow lum should lift darks, got %+v", got)
+	}
+	if got := ApplyColorGradingLuminance(bright, cgShadow); !almostEqualRGB(got, bright, 1e-5) {
+		t.Errorf("shadow lum should leave brights untouched, got %+v", got)
+	}
+
+	// Negative highlight luminance pulls down brights.
+	cgHigh := preset.ColorGrading{Highlights: preset.ColorWheel{Luminance: -60}}
+	if got := ApplyColorGradingLuminance(bright, cgHigh); got.R >= bright.R {
+		t.Errorf("negative highlight lum should darken brights, got %+v", got)
+	}
+}

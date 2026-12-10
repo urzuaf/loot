@@ -70,6 +70,10 @@ type xmpDescription struct {
 	ColorGradeMidtoneSat           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeMidtoneSat,attr"`
 	ColorGradeGlobalHue            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeGlobalHue,attr"`
 	ColorGradeGlobalSat            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeGlobalSat,attr"`
+	ColorGradeShadowLum            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeShadowLum,attr"`
+	ColorGradeMidtoneLum           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeMidtoneLum,attr"`
+	ColorGradeHighlightLum         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeHighlightLum,attr"`
+	ColorGradeGlobalLum            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeGlobalLum,attr"`
 	ColorGradeBlending             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeBlending,attr"`
 }
 
@@ -223,18 +227,22 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 			Shadows: ColorWheel{
 				Hue:        float32(d.SplitToningShadowHue),
 				Saturation: float32(d.SplitToningShadowSaturation),
+				Luminance:  float32(d.ColorGradeShadowLum),
 			},
 			Midtones: ColorWheel{
 				Hue:        float32(d.ColorGradeMidtoneHue),
 				Saturation: float32(d.ColorGradeMidtoneSat),
+				Luminance:  float32(d.ColorGradeMidtoneLum),
 			},
 			Highlights: ColorWheel{
 				Hue:        float32(d.SplitToningHighlightHue),
 				Saturation: float32(d.SplitToningHighlightSaturation),
+				Luminance:  float32(d.ColorGradeHighlightLum),
 			},
 			Global: ColorWheel{
 				Hue:        float32(d.ColorGradeGlobalHue),
 				Saturation: float32(d.ColorGradeGlobalSat),
+				Luminance:  float32(d.ColorGradeGlobalLum),
 			},
 			Balance:  float32(d.SplitToningBalance),
 			Blending: float32(d.ColorGradeBlending),
