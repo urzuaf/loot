@@ -47,6 +47,9 @@ type Color struct {
 	// Vibrance and Saturation are relative adjustments, typically -100 to +100.
 	Vibrance   float32
 	Saturation float32
+	// Grayscale enables Black & White mode using GrayMixer channel weights.
+	Grayscale bool
+	GrayMixer HSLChannels
 }
 
 // HSLChannels holds per-color adjustments for the 8 Lightroom color bands (-100 to +100).

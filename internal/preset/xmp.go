@@ -82,6 +82,15 @@ type xmpDescription struct {
 	GreenSaturation                xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GreenSaturation,attr"`
 	BlueHue                        xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ BlueHue,attr"`
 	BlueSaturation                 xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ BlueSaturation,attr"`
+	ConvertToGrayscale             xmpBool  `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ConvertToGrayscale,attr"`
+	GrayMixerRed                   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GrayMixerRed,attr"`
+	GrayMixerOrange                xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GrayMixerOrange,attr"`
+	GrayMixerYellow                xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GrayMixerYellow,attr"`
+	GrayMixerGreen                 xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GrayMixerGreen,attr"`
+	GrayMixerAqua                  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GrayMixerAqua,attr"`
+	GrayMixerBlue                  xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GrayMixerBlue,attr"`
+	GrayMixerPurple                xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GrayMixerPurple,attr"`
+	GrayMixerMagenta               xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ GrayMixerMagenta,attr"`
 }
 
 type xmpAltText struct {
@@ -148,6 +157,22 @@ func (f *xmpFloat) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// xmpBool decodes boolean XMP attributes such as "True", "False", "1", or "".
+type xmpBool bool
+
+func (b *xmpBool) UnmarshalText(text []byte) error {
+	s := strings.ToLower(strings.TrimSpace(string(text)))
+	switch s {
+	case "", "false", "0":
+		*b = false
+	case "true", "1":
+		*b = true
+	default:
+		return fmt.Errorf("invalid bool value %q", s)
+	}
+	return nil
+}
+
 // ParseXMP decodes an Adobe Lightroom .xmp preset from r into a Preset.
 func ParseXMP(r io.Reader) (*Preset, error) {
 	var meta xmpMeta
@@ -197,6 +222,17 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 		Color: Color{
 			Vibrance:   float32(d.Vibrance),
 			Saturation: float32(d.Saturation),
+			Grayscale:  bool(d.ConvertToGrayscale),
+			GrayMixer: HSLChannels{
+				Red:     float32(d.GrayMixerRed),
+				Orange:  float32(d.GrayMixerOrange),
+				Yellow:  float32(d.GrayMixerYellow),
+				Green:   float32(d.GrayMixerGreen),
+				Aqua:    float32(d.GrayMixerAqua),
+				Blue:    float32(d.GrayMixerBlue),
+				Purple:  float32(d.GrayMixerPurple),
+				Magenta: float32(d.GrayMixerMagenta),
+			},
 		},
 		HSL: HSL{
 			Hue: HSLChannels{

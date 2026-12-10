@@ -41,6 +41,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 		c = ApplyHSLHue(c, cfg.HSL.Hue)
 		c = ApplyHSLSaturation(c, cfg.HSL.Saturation)
 		c = ApplyHSLLuminance(c, cfg.HSL.Luminance)
+		c = ApplyGrayscale(c, cfg.Color.Grayscale, cfg.Color.GrayMixer)
 		c = ApplySplitToning(c, cfg.ColorGrading)
 		c = ApplyColorGradingMidtonesAndGlobal(c, cfg.ColorGrading)
 		c = ApplyColorGradingLuminance(c, cfg.ColorGrading)

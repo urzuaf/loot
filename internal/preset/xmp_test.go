@@ -73,7 +73,10 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:GreenHue="+5"
     crs:GreenSaturation="+8"
     crs:BlueHue="-12"
-    crs:BlueSaturation="+15">
+    crs:BlueSaturation="+15"
+    crs:ConvertToGrayscale="True"
+    crs:GrayMixerRed="+25"
+    crs:GrayMixerBlue="-40">
    <crs:Name>
     <rdf:Alt>
      <rdf:li xml:lang="x-default">Warm Sunset</rdf:li>
@@ -147,6 +150,9 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 	}
 	if !almostEqual(p.Color.Saturation, -20) {
 		t.Errorf("Saturation = %v, want -20", p.Color.Saturation)
+	}
+	if !p.Color.Grayscale || !almostEqual(p.Color.GrayMixer.Red, 25) || !almostEqual(p.Color.GrayMixer.Blue, -40) {
+		t.Errorf("unexpected Grayscale/GrayMixer: %+v", p.Color)
 	}
 	wantHue := HSLChannels{
 		Red: -9, Orange: -12, Yellow: -18, Green: 5,
