@@ -12,10 +12,14 @@ type Preset struct {
 	Calibration  Calibration
 }
 
-// WhiteBalance holds relative white balance adjustments (typically -100 to +100).
+// WhiteBalance holds relative (-100 to +100) and optional absolute (Kelvin/Tint)
+// white balance adjustments.
 type WhiteBalance struct {
-	Temperature float32
-	Tint        float32
+	Mode         string
+	Temperature  float32
+	Tint         float32
+	Kelvin       float32 // Absolute color temperature in Kelvin (0 = unset, 5500 = neutral daylight)
+	AbsoluteTint float32 // Absolute tint (-150 to +150)
 }
 
 // CurvePoint represents a control point on a tone curve normalized to [0, 1].

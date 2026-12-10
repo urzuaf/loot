@@ -268,3 +268,25 @@ func TestApplyParametricCurve(t *testing.T) {
 		t.Errorf("parametric curve should keep white anchored, got %+v", got)
 	}
 }
+
+func TestApplyAbsoluteWhiteBalance(t *testing.T) {
+	gray := RGB{R: 0.5, G: 0.5, B: 0.5}
+
+	// Unset (0) and 5500K neutral daylight are exact identities.
+	if got := ApplyAbsoluteWhiteBalance(gray, 0, 0); !almostEqualRGB(got, gray, 1e-6) {
+		t.Errorf("unset Kelvin WB = %+v, want identity", got)
+	}
+	if got := ApplyAbsoluteWhiteBalance(gray, 5500, 0); !almostEqualRGB(got, gray, 1e-5) {
+		t.Errorf("5500K daylight WB = %+v, want identity", got)
+	}
+
+	// Higher Kelvin (7500K) warms the image (R > B); lower Kelvin (3500K) cools it (B > R).
+	warm := ApplyAbsoluteWhiteBalance(gray, 7500, 0)
+	if warm.R <= warm.B {
+		t.Errorf("7500K should warm image (R > B), got %+v", warm)
+	}
+	cool := ApplyAbsoluteWhiteBalance(gray, 3500, 0)
+	if cool.B <= cool.R {
+		t.Errorf("3500K should cool image (B > R), got %+v", cool)
+	}
+}

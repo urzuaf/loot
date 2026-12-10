@@ -19,6 +19,9 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about=""
     xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+    crs:WhiteBalance="Custom"
+    crs:Temperature="6500"
+    crs:Tint="+12"
     crs:IncrementalTemperature="+15"
     crs:IncrementalTint="-7"
     crs:Exposure2012="+1.25"
@@ -131,6 +134,9 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 	}
 	if !almostEqual(p.WhiteBalance.Tint, -7) {
 		t.Errorf("Tint = %v, want -7", p.WhiteBalance.Tint)
+	}
+	if p.WhiteBalance.Mode != "Custom" || !almostEqual(p.WhiteBalance.Kelvin, 6500) || !almostEqual(p.WhiteBalance.AbsoluteTint, 12) {
+		t.Errorf("unexpected absolute WhiteBalance: %+v", p.WhiteBalance)
 	}
 	if !almostEqual(p.Tone.Exposure, 1.25) {
 		t.Errorf("Exposure = %v, want 1.25", p.Tone.Exposure)

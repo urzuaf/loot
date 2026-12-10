@@ -27,8 +27,11 @@ type xmpDescription struct {
 	ToneCurve2012Green xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012Green"`
 	ToneCurve2012Blue  xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012Blue"`
 
-	IncrementalTemperature xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ IncrementalTemperature,attr"`
-	IncrementalTint        xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ IncrementalTint,attr"`
+	WhiteBalance             string   `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ WhiteBalance,attr"`
+	Temperature              xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Temperature,attr"`
+	Tint                     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Tint,attr"`
+	IncrementalTemperature   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ IncrementalTemperature,attr"`
+	IncrementalTint          xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ IncrementalTint,attr"`
 	Exposure2012           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Exposure2012,attr"`
 	Contrast2012           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Contrast2012,attr"`
 	Highlights2012         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Highlights2012,attr"`
@@ -211,8 +214,11 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 	return &Preset{
 		Name: d.Name.first(),
 		WhiteBalance: WhiteBalance{
-			Temperature: float32(d.IncrementalTemperature),
-			Tint:        float32(d.IncrementalTint),
+			Mode:         strings.TrimSpace(d.WhiteBalance),
+			Temperature:  float32(d.IncrementalTemperature),
+			Tint:         float32(d.IncrementalTint),
+			Kelvin:       float32(d.Temperature),
+			AbsoluteTint: float32(d.Tint),
 		},
 		Tone: Tone{
 			Exposure:   float32(d.Exposure2012),

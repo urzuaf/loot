@@ -117,6 +117,43 @@ func ApplyWhiteBalance(c RGB, temperature, tint float32) RGB {
 	}
 }
 
+// ApplyAbsoluteWhiteBalance applies an absolute Kelvin color temperature (relative
+// to 5500K neutral daylight using a mired shift) and absolute tint (-150 to +150)
+// in linear RGB. A kelvin value <= 0 with tint == 0 is a no-op.
+func ApplyAbsoluteWhiteBalance(c RGB, kelvin, tint float32) RGB {
+	if kelvin <= 0 && tint == 0 {
+		return c
+	}
+
+	var tempEquiv float32
+	if kelvin > 0 {
+		k := float64(kelvin)
+		if k < 2000 {
+			k = 2000
+		} else if k > 50000 {
+			k = 50000
+		}
+		const refKelvin = 5500.0
+		miredShift := (1e6 / refKelvin) - (1e6 / k)
+		te := miredShift / 1.5
+		if te < -100 {
+			te = -100
+		} else if te > 100 {
+			te = 100
+		}
+		tempEquiv = float32(te)
+	}
+
+	tintEquiv := tint * (100.0 / 150.0)
+	if tintEquiv < -100 {
+		tintEquiv = -100
+	} else if tintEquiv > 100 {
+		tintEquiv = 100
+	}
+
+	return ApplyWhiteBalance(c, tempEquiv, tintEquiv)
+}
+
 // ApplyVibrance boosts or reduces saturation in linear RGB with stronger effect
 // on muted colors while protecting already-saturated colors.
 // Vibrance is expected in the [-100, +100] range.

@@ -21,6 +21,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 	return func(in RGB) RGB {
 		// Linear-light stage.
 		c := SRGBToLinear(in)
+		c = ApplyAbsoluteWhiteBalance(c, cfg.WhiteBalance.Kelvin, cfg.WhiteBalance.AbsoluteTint)
 		c = ApplyWhiteBalance(c, cfg.WhiteBalance.Temperature, cfg.WhiteBalance.Tint)
 		c = ApplyShadowTint(c, cfg.Calibration.ShadowTint)
 		c = primaryMat.Apply(c)
