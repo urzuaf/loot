@@ -7,6 +7,7 @@ type Preset struct {
 	WhiteBalance WhiteBalance
 	Tone         Tone
 	Color        Color
+	HSL          HSL
 }
 
 // WhiteBalance holds relative white balance adjustments (typically -100 to +100).
@@ -44,4 +45,26 @@ type Color struct {
 	// Vibrance and Saturation are relative adjustments, typically -100 to +100.
 	Vibrance   float32
 	Saturation float32
+}
+
+// HSLChannels holds per-color adjustments for the 8 Lightroom color bands (-100 to +100).
+type HSLChannels struct {
+	Red     float32
+	Orange  float32
+	Yellow  float32
+	Green   float32
+	Aqua    float32
+	Blue    float32
+	Purple  float32
+	Magenta float32
+}
+
+// IsZero reports whether all 8 color channel adjustments are zero.
+func (c HSLChannels) IsZero() bool {
+	return c == (HSLChannels{})
+}
+
+// HSL holds per-color Hue, Saturation, and Luminance adjustments.
+type HSL struct {
+	Hue HSLChannels
 }

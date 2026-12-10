@@ -37,6 +37,14 @@ type xmpDescription struct {
 	Blacks2012             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Blacks2012,attr"`
 	Vibrance               xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Vibrance,attr"`
 	Saturation             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Saturation,attr"`
+	HueAdjustmentRed       xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentRed,attr"`
+	HueAdjustmentOrange    xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentOrange,attr"`
+	HueAdjustmentYellow    xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentYellow,attr"`
+	HueAdjustmentGreen     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentGreen,attr"`
+	HueAdjustmentAqua      xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentAqua,attr"`
+	HueAdjustmentBlue      xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentBlue,attr"`
+	HueAdjustmentPurple    xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentPurple,attr"`
+	HueAdjustmentMagenta   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentMagenta,attr"`
 }
 
 type xmpAltText struct {
@@ -152,6 +160,18 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 		Color: Color{
 			Vibrance:   float32(d.Vibrance),
 			Saturation: float32(d.Saturation),
+		},
+		HSL: HSL{
+			Hue: HSLChannels{
+				Red:     float32(d.HueAdjustmentRed),
+				Orange:  float32(d.HueAdjustmentOrange),
+				Yellow:  float32(d.HueAdjustmentYellow),
+				Green:   float32(d.HueAdjustmentGreen),
+				Aqua:    float32(d.HueAdjustmentAqua),
+				Blue:    float32(d.HueAdjustmentBlue),
+				Purple:  float32(d.HueAdjustmentPurple),
+				Magenta: float32(d.HueAdjustmentMagenta),
+			},
 		},
 	}, nil
 }

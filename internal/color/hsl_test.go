@@ -1,0 +1,69 @@
+package color
+
+import (
+	"testing"
+
+	"hpa/internal/preset"
+)
+
+func TestRGBHSLRoundTrip(t *testing.T) {
+	samples := []RGB{
+		{R: 0, G: 0, B: 0},
+		{R: 1, G: 1, B: 1},
+		{R: 0.5, G: 0.5, B: 0.5},
+		{R: 1, G: 0, B: 0},
+		{R: 0, G: 1, B: 0},
+		{R: 0, G: 0, B: 1},
+		{R: 0.85, G: 0.42, B: 0.15},
+		{R: 0.2, G: 0.7, B: 0.65},
+		{R: 0.6, G: 0.2, B: 0.8},
+	}
+
+	for _, c := range samples {
+		got := HSLToRGB(RGBToHSL(c))
+		if !almostEqualRGB(got, c, 1e-5) {
+			t.Errorf("RGB->HSL->RGB(%+v) = %+v", c, got)
+		}
+	}
+}
+
+func TestSampleHSLBands(t *testing.T) {
+	ch := preset.HSLChannels{
+		Red:     100,
+		Orange:  0,
+		Magenta: -100,
+	}
+
+	if got := sampleHSLBands(0, ch); !almostEqual(float32(got), 100, 1e-4) {
+		t.Errorf("sampleHSLBands(0) = %.2f, want 100", got)
+	}
+	if got := sampleHSLBands(15, ch); !almostEqual(float32(got), 50, 1e-4) {
+		t.Errorf("sampleHSLBands(15) = %.2f, want 50 (midpoint Red-Orange)", got)
+	}
+	// Midpoint between Magenta (315) and Red (360) is 337.5 -> average of -100 and +100 = 0.
+	if got := sampleHSLBands(337.5, ch); !almostEqual(float32(got), 0, 1e-4) {
+		t.Errorf("sampleHSLBands(337.5) = %.2f, want 0 (wrap-around midpoint)", got)
+	}
+}
+
+func TestApplyHSLHue(t *testing.T) {
+	// Pure red (H=0) with Red=+100 should rotate +30 deg toward orange (G increases).
+	red := RGB{R: 1, G: 0, B: 0}
+	shifted := ApplyHSLHue(red, preset.HSLChannels{Red: 100})
+	shiftedHSL := RGBToHSL(shifted)
+	if !almostEqual(shiftedHSL.H, 30, 0.5) {
+		t.Errorf("ApplyHSLHue(red, +100) hue = %.2f, want ~30", shiftedHSL.H)
+	}
+
+	// Neutral gray should remain untouched.
+	gray := RGB{R: 0.5, G: 0.5, B: 0.5}
+	if got := ApplyHSLHue(gray, preset.HSLChannels{Red: 100, Blue: -100}); !almostEqualRGB(got, gray, 1e-6) {
+		t.Errorf("ApplyHSLHue(gray) = %+v, want unchanged gray", got)
+	}
+
+	// Zero channels should be an exact identity.
+	sample := RGB{R: 0.3, G: 0.6, B: 0.9}
+	if got := ApplyHSLHue(sample, preset.HSLChannels{}); !almostEqualRGB(got, sample, 1e-6) {
+		t.Errorf("ApplyHSLHue(zero) = %+v, want identity %+v", got, sample)
+	}
+}

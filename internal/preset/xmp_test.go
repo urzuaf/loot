@@ -28,7 +28,15 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:Whites2012="+26"
     crs:Blacks2012="-45"
     crs:Vibrance="+48"
-    crs:Saturation="-20">
+    crs:Saturation="-20"
+    crs:HueAdjustmentRed="-9"
+    crs:HueAdjustmentOrange="-12"
+    crs:HueAdjustmentYellow="-18"
+    crs:HueAdjustmentGreen="+5"
+    crs:HueAdjustmentAqua="-7"
+    crs:HueAdjustmentBlue="-5"
+    crs:HueAdjustmentPurple="-33"
+    crs:HueAdjustmentMagenta="-20">
    <crs:Name>
     <rdf:Alt>
      <rdf:li xml:lang="x-default">Warm Sunset</rdf:li>
@@ -102,6 +110,13 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 	}
 	if !almostEqual(p.Color.Saturation, -20) {
 		t.Errorf("Saturation = %v, want -20", p.Color.Saturation)
+	}
+	wantHue := HSLChannels{
+		Red: -9, Orange: -12, Yellow: -18, Green: 5,
+		Aqua: -7, Blue: -5, Purple: -33, Magenta: -20,
+	}
+	if p.HSL.Hue != wantHue {
+		t.Errorf("HSL.Hue = %+v, want %+v", p.HSL.Hue, wantHue)
 	}
 }
 
@@ -196,5 +211,8 @@ func TestLoadXMP_RealPresetFile(t *testing.T) {
 	}
 	if !almostEqual(p.Color.Saturation, 8) {
 		t.Errorf("Saturation = %v, want 8", p.Color.Saturation)
+	}
+	if !almostEqual(p.HSL.Hue.Red, -9) || !almostEqual(p.HSL.Hue.Purple, -33) || !almostEqual(p.HSL.Hue.Magenta, -20) {
+		t.Errorf("unexpected HSL.Hue values: %+v", p.HSL.Hue)
 	}
 }
