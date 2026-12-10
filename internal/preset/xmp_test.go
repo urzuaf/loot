@@ -66,7 +66,8 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:ColorGradeMidtoneLum="+8"
     crs:ColorGradeHighlightLum="-5"
     crs:ColorGradeGlobalLum="+3"
-    crs:ColorGradeBlending="80">
+    crs:ColorGradeBlending="80"
+    crs:ShadowTint="-14">
    <crs:Name>
     <rdf:Alt>
      <rdf:li xml:lang="x-default">Warm Sunset</rdf:li>
@@ -171,6 +172,9 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 		!almostEqual(p.ColorGrading.Highlights.Luminance, -5) || !almostEqual(p.ColorGrading.Global.Luminance, 3) ||
 		!almostEqual(p.ColorGrading.Blending, 80) {
 		t.Errorf("unexpected ColorGrading: %+v", p.ColorGrading)
+	}
+	if !almostEqual(p.Calibration.ShadowTint, -14) {
+		t.Errorf("Calibration.ShadowTint = %v, want -14", p.Calibration.ShadowTint)
 	}
 }
 

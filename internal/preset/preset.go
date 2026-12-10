@@ -9,6 +9,7 @@ type Preset struct {
 	Color        Color
 	HSL          HSL
 	ColorGrading ColorGrading
+	Calibration  Calibration
 }
 
 // WhiteBalance holds relative white balance adjustments (typically -100 to +100).
@@ -87,4 +88,9 @@ type ColorGrading struct {
 	Global     ColorWheel
 	Balance    float32 // -100 to +100
 	Blending   float32 // 0 to 100
+}
+
+// Calibration holds Camera Calibration adjustments (-100 to +100).
+type Calibration struct {
+	ShadowTint float32
 }

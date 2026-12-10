@@ -19,6 +19,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 		// Linear-light stage.
 		c := SRGBToLinear(in)
 		c = ApplyWhiteBalance(c, cfg.WhiteBalance.Temperature, cfg.WhiteBalance.Tint)
+		c = ApplyShadowTint(c, cfg.Calibration.ShadowTint)
 		c = ApplyExposure(c, cfg.Tone.Exposure)
 		c = ApplyToneRecovery(c, cfg.Tone.Highlights, cfg.Tone.Shadows, cfg.Tone.Whites, cfg.Tone.Blacks)
 		c = ApplyVibrance(c, cfg.Color.Vibrance)

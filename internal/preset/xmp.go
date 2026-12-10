@@ -75,6 +75,7 @@ type xmpDescription struct {
 	ColorGradeHighlightLum         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeHighlightLum,attr"`
 	ColorGradeGlobalLum            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeGlobalLum,attr"`
 	ColorGradeBlending             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ColorGradeBlending,attr"`
+	ShadowTint                     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ShadowTint,attr"`
 }
 
 type xmpAltText struct {
@@ -246,6 +247,9 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 			},
 			Balance:  float32(d.SplitToningBalance),
 			Blending: float32(d.ColorGradeBlending),
+		},
+		Calibration: Calibration{
+			ShadowTint: float32(d.ShadowTint),
 		},
 	}, nil
 }
