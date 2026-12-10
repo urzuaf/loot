@@ -40,6 +40,25 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
      <rdf:li>255, 238</rdf:li>
     </rdf:Seq>
    </crs:ToneCurvePV2012>
+   <crs:ToneCurvePV2012Red>
+    <rdf:Seq>
+     <rdf:li>0, 10</rdf:li>
+     <rdf:li>255, 255</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012Red>
+   <crs:ToneCurvePV2012Green>
+    <rdf:Seq>
+     <rdf:li>0, 0</rdf:li>
+     <rdf:li>128, 140</rdf:li>
+     <rdf:li>255, 255</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012Green>
+   <crs:ToneCurvePV2012Blue>
+    <rdf:Seq>
+     <rdf:li>0, 20</rdf:li>
+     <rdf:li>255, 230</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012Blue>
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>`
@@ -68,6 +87,15 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 	}
 	if len(p.Tone.Curve) != 2 || !almostEqual(p.Tone.Curve[0].Y, 9.0/255.0) || !almostEqual(p.Tone.Curve[1].Y, 238.0/255.0) {
 		t.Errorf("unexpected Tone.Curve: %+v", p.Tone.Curve)
+	}
+	if len(p.Tone.CurveRed) != 2 || !almostEqual(p.Tone.CurveRed[0].Y, 10.0/255.0) {
+		t.Errorf("unexpected Tone.CurveRed: %+v", p.Tone.CurveRed)
+	}
+	if len(p.Tone.CurveGreen) != 3 || !almostEqual(p.Tone.CurveGreen[1].Y, 140.0/255.0) {
+		t.Errorf("unexpected Tone.CurveGreen: %+v", p.Tone.CurveGreen)
+	}
+	if len(p.Tone.CurveBlue) != 2 || !almostEqual(p.Tone.CurveBlue[0].Y, 20.0/255.0) || !almostEqual(p.Tone.CurveBlue[1].Y, 230.0/255.0) {
+		t.Errorf("unexpected Tone.CurveBlue: %+v", p.Tone.CurveBlue)
 	}
 	if !almostEqual(p.Color.Vibrance, 48) {
 		t.Errorf("Vibrance = %v, want 48", p.Color.Vibrance)

@@ -11,6 +11,9 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 
 	cfg := *p
 	curve := NewToneCurve(cfg.Tone.Curve)
+	curveR := NewToneCurve(cfg.Tone.CurveRed)
+	curveG := NewToneCurve(cfg.Tone.CurveGreen)
+	curveB := NewToneCurve(cfg.Tone.CurveBlue)
 
 	return func(in RGB) RGB {
 		// Linear-light stage.
@@ -26,6 +29,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 		c = LinearToSRGB(c)
 		c = ApplyContrast(c, cfg.Tone.Contrast)
 		c = curve.Apply(c)
+		c = ApplyChannelCurves(c, curveR, curveG, curveB)
 		return Clamp01(c)
 	}
 }

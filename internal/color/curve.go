@@ -134,3 +134,13 @@ func (tc *ToneCurve) Apply(c RGB) RGB {
 		B: tc.Eval(c.B),
 	}
 }
+
+// ApplyChannelCurves evaluates independent red, green, and blue tone curves
+// on their respective channels (in sRGB space). Any nil curve is a no-op.
+func ApplyChannelCurves(c RGB, red, green, blue *ToneCurve) RGB {
+	return RGB{
+		R: red.Eval(c.R),
+		G: green.Eval(c.G),
+		B: blue.Eval(c.B),
+	}
+}

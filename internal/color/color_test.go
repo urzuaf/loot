@@ -205,3 +205,22 @@ func TestToneCurve_MatteLook(t *testing.T) {
 		prev = y
 	}
 }
+
+func TestApplyChannelCurves(t *testing.T) {
+	red := NewToneCurve([]preset.CurvePoint{{X: 0, Y: 0.1}, {X: 1, Y: 1}})
+	blue := NewToneCurve([]preset.CurvePoint{{X: 0, Y: 0.2}, {X: 1, Y: 0.8}})
+
+	// Black should pick up the lifted red and blue black points; nil green stays 0.
+	gotBlack := ApplyChannelCurves(RGB{R: 0, G: 0, B: 0}, red, nil, blue)
+	wantBlack := RGB{R: 0.1, G: 0, B: 0.2}
+	if !almostEqualRGB(gotBlack, wantBlack, 1e-4) {
+		t.Errorf("ApplyChannelCurves(black) = %+v, want %+v", gotBlack, wantBlack)
+	}
+
+	// White should have blue pulled down to 0.8 (warmer highlights).
+	gotWhite := ApplyChannelCurves(RGB{R: 1, G: 1, B: 1}, red, nil, blue)
+	wantWhite := RGB{R: 1, G: 1, B: 0.8}
+	if !almostEqualRGB(gotWhite, wantWhite, 1e-4) {
+		t.Errorf("ApplyChannelCurves(white) = %+v, want %+v", gotWhite, wantWhite)
+	}
+}

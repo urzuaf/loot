@@ -33,6 +33,10 @@ type Tone struct {
 	Blacks     float32
 	// Curve holds optional master tone curve control points in [0, 1].
 	Curve []CurvePoint
+	// Per-channel RGB tone curve control points in [0, 1].
+	CurveRed   []CurvePoint
+	CurveGreen []CurvePoint
+	CurveBlue  []CurvePoint
 }
 
 // Color holds global color adjustments.

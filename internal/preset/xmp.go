@@ -21,8 +21,11 @@ type xmpRDF struct {
 }
 
 type xmpDescription struct {
-	Name          xmpAltText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Name"`
-	ToneCurve2012 xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012"`
+	Name               xmpAltText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Name"`
+	ToneCurve2012      xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012"`
+	ToneCurve2012Red   xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012Red"`
+	ToneCurve2012Green xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012Green"`
+	ToneCurve2012Blue  xmpSeqText `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ToneCurvePV2012Blue"`
 
 	IncrementalTemperature xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ IncrementalTemperature,attr"`
 	IncrementalTint        xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ IncrementalTint,attr"`
@@ -115,6 +118,18 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decoding XMP tone curve: %w", err)
 	}
+	curveR, err := parseCurvePoints(d.ToneCurve2012Red.Seq.Items)
+	if err != nil {
+		return nil, fmt.Errorf("decoding XMP red tone curve: %w", err)
+	}
+	curveG, err := parseCurvePoints(d.ToneCurve2012Green.Seq.Items)
+	if err != nil {
+		return nil, fmt.Errorf("decoding XMP green tone curve: %w", err)
+	}
+	curveB, err := parseCurvePoints(d.ToneCurve2012Blue.Seq.Items)
+	if err != nil {
+		return nil, fmt.Errorf("decoding XMP blue tone curve: %w", err)
+	}
 
 	return &Preset{
 		Name: d.Name.first(),
@@ -130,6 +145,9 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 			Whites:     float32(d.Whites2012),
 			Blacks:     float32(d.Blacks2012),
 			Curve:      curve,
+			CurveRed:   curveR,
+			CurveGreen: curveG,
+			CurveBlue:  curveB,
 		},
 		Color: Color{
 			Vibrance:   float32(d.Vibrance),
