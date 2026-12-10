@@ -33,8 +33,15 @@ type xmpDescription struct {
 	Contrast2012           xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Contrast2012,attr"`
 	Highlights2012         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Highlights2012,attr"`
 	Shadows2012            xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Shadows2012,attr"`
-	Whites2012             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Whites2012,attr"`
-	Blacks2012             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Blacks2012,attr"`
+	Whites2012               xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Whites2012,attr"`
+	Blacks2012               xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Blacks2012,attr"`
+	ParametricShadows        xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ParametricShadows,attr"`
+	ParametricDarks          xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ParametricDarks,attr"`
+	ParametricLights         xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ParametricLights,attr"`
+	ParametricHighlights     xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ParametricHighlights,attr"`
+	ParametricShadowSplit    xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ParametricShadowSplit,attr"`
+	ParametricMidtoneSplit   xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ParametricMidtoneSplit,attr"`
+	ParametricHighlightSplit xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ ParametricHighlightSplit,attr"`
 	Vibrance               xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Vibrance,attr"`
 	Saturation             xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ Saturation,attr"`
 	HueAdjustmentRed       xmpFloat `xml:"http://ns.adobe.com/camera-raw-settings/1.0/ HueAdjustmentRed,attr"`
@@ -214,6 +221,15 @@ func ParseXMP(r io.Reader) (*Preset, error) {
 			Shadows:    float32(d.Shadows2012),
 			Whites:     float32(d.Whites2012),
 			Blacks:     float32(d.Blacks2012),
+			Parametric: ParametricCurve{
+				Shadows:        float32(d.ParametricShadows),
+				Darks:          float32(d.ParametricDarks),
+				Lights:         float32(d.ParametricLights),
+				Highlights:     float32(d.ParametricHighlights),
+				ShadowSplit:    float32(d.ParametricShadowSplit),
+				MidtoneSplit:   float32(d.ParametricMidtoneSplit),
+				HighlightSplit: float32(d.ParametricHighlightSplit),
+			},
 			Curve:      curve,
 			CurveRed:   curveR,
 			CurveGreen: curveG,

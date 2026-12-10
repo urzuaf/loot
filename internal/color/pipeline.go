@@ -36,6 +36,7 @@ func BuildPipeline(p *preset.Preset) func(RGB) RGB {
 		// Perceptual (sRGB) stage.
 		c = LinearToSRGB(c)
 		c = ApplyContrast(c, cfg.Tone.Contrast)
+		c = ApplyParametricCurve(c, cfg.Tone.Parametric)
 		c = curve.Apply(c)
 		c = ApplyChannelCurves(c, curveR, curveG, curveB)
 		c = ApplyHSLHue(c, cfg.HSL.Hue)

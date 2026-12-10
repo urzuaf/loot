@@ -242,3 +242,29 @@ func TestSoftHighlightRollOff(t *testing.T) {
 		t.Errorf("roll-off should preserve highlight ordering (detail): h1=%.4f h2=%.4f", h1.R, h2.R)
 	}
 }
+
+func TestApplyParametricCurve(t *testing.T) {
+	shadow := RGB{R: 0.25, G: 0.25, B: 0.25}
+	highlight := RGB{R: 0.75, G: 0.75, B: 0.75}
+
+	pc := preset.ParametricCurve{
+		Shadows:        50,
+		Highlights:     -50,
+		ShadowSplit:    25,
+		MidtoneSplit:   50,
+		HighlightSplit: 75,
+	}
+
+	if got := ApplyParametricCurve(shadow, pc); got.R <= shadow.R {
+		t.Errorf("positive ParametricShadows should lift 0.25, got %+v", got)
+	}
+	if got := ApplyParametricCurve(highlight, pc); got.R >= highlight.R {
+		t.Errorf("negative ParametricHighlights should lower 0.75, got %+v", got)
+	}
+	if got := ApplyParametricCurve(RGB{0, 0, 0}, pc); !almostEqualRGB(got, RGB{0, 0, 0}, 1e-6) {
+		t.Errorf("parametric curve should keep black anchored, got %+v", got)
+	}
+	if got := ApplyParametricCurve(RGB{1, 1, 1}, pc); !almostEqualRGB(got, RGB{1, 1, 1}, 1e-6) {
+		t.Errorf("parametric curve should keep white anchored, got %+v", got)
+	}
+}

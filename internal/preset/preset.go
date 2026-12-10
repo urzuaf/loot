@@ -24,6 +24,23 @@ type CurvePoint struct {
 	Y float32
 }
 
+// ParametricCurve holds the 4-zone parametric tone curve sliders (-100 to +100)
+// and their optional split points (0 to 100, defaulting to 25 / 50 / 75).
+type ParametricCurve struct {
+	Shadows        float32
+	Darks          float32
+	Lights         float32
+	Highlights     float32
+	ShadowSplit    float32
+	MidtoneSplit   float32
+	HighlightSplit float32
+}
+
+// IsZero reports whether all 4 parametric curve adjustment sliders are zero.
+func (p ParametricCurve) IsZero() bool {
+	return p.Shadows == 0 && p.Darks == 0 && p.Lights == 0 && p.Highlights == 0
+}
+
 // Tone holds tonal adjustments.
 type Tone struct {
 	// Exposure is measured in stops (EV), typically -5.0 to +5.0.
@@ -34,6 +51,8 @@ type Tone struct {
 	Shadows    float32
 	Whites     float32
 	Blacks     float32
+	// Parametric holds the 4-zone parametric tone curve adjustments.
+	Parametric ParametricCurve
 	// Curve holds optional master tone curve control points in [0, 1].
 	Curve []CurvePoint
 	// Per-channel RGB tone curve control points in [0, 1].

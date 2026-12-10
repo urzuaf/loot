@@ -27,6 +27,13 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
     crs:Shadows2012="+80"
     crs:Whites2012="+26"
     crs:Blacks2012="-45"
+    crs:ParametricShadows="+12"
+    crs:ParametricDarks="-8"
+    crs:ParametricLights="+6"
+    crs:ParametricHighlights="-15"
+    crs:ParametricShadowSplit="25"
+    crs:ParametricMidtoneSplit="50"
+    crs:ParametricHighlightSplit="75"
     crs:Vibrance="+48"
     crs:Saturation="-20"
     crs:HueAdjustmentRed="-9"
@@ -132,6 +139,11 @@ func TestParseXMP_AllSupportedFields(t *testing.T) {
 		!almostEqual(p.Tone.Shadows, 80) || !almostEqual(p.Tone.Whites, 26) ||
 		!almostEqual(p.Tone.Blacks, -45) {
 		t.Errorf("unexpected Tone fields: %+v", p.Tone)
+	}
+	if !almostEqual(p.Tone.Parametric.Shadows, 12) || !almostEqual(p.Tone.Parametric.Darks, -8) ||
+		!almostEqual(p.Tone.Parametric.Lights, 6) || !almostEqual(p.Tone.Parametric.Highlights, -15) ||
+		!almostEqual(p.Tone.Parametric.MidtoneSplit, 50) {
+		t.Errorf("unexpected Tone.Parametric: %+v", p.Tone.Parametric)
 	}
 	if len(p.Tone.Curve) != 2 || !almostEqual(p.Tone.Curve[0].Y, 9.0/255.0) || !almostEqual(p.Tone.Curve[1].Y, 238.0/255.0) {
 		t.Errorf("unexpected Tone.Curve: %+v", p.Tone.Curve)
