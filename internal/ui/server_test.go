@@ -1,7 +1,13 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	stdcolor "image/color"
+	"image/jpeg"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -112,5 +118,115 @@ func TestServer_Endpoints(t *testing.T) {
 	}
 	if syncResp.Generated != 1 || syncResp.Cached != 1 || len(syncResp.Presets) != 2 {
 		t.Fatalf("unexpected /api/sync response: %+v", syncResp)
+	}
+}
+
+func makeExportRequest(t *testing.T, presetID, intensity string, imgBytes []byte) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if err := mw.WriteField("preset_id", presetID); err != nil {
+		t.Fatalf("write preset_id: %v", err)
+	}
+	if intensity != "" {
+		if err := mw.WriteField("intensity", intensity); err != nil {
+			t.Fatalf("write intensity: %v", err)
+		}
+	}
+	part, err := mw.CreateFormFile("image", "sample.png")
+	if err != nil {
+		t.Fatalf("create form file: %v", err)
+	}
+	if _, err := part.Write(imgBytes); err != nil {
+		t.Fatalf("write image bytes: %v", err)
+	}
+	mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/export", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+func TestServer_ExportNativeJPEG(t *testing.T) {
+	presetsDir := filepath.Join(t.TempDir(), "presets")
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	if err := os.MkdirAll(presetsDir, 0o755); err != nil {
+		t.Fatalf("mkdir presets: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(presetsDir, "bright.xmp"), []byte(testXMP), 0o644); err != nil {
+		t.Fatalf("write xmp: %v", err)
+	}
+
+	srv, res, err := NewServer(library.SyncOptions{
+		PresetsDir: presetsDir,
+		CacheDir:   cacheDir,
+		LUTSize:    9,
+	})
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	handler, err := srv.Handler()
+	if err != nil {
+		t.Fatalf("Handler failed: %v", err)
+	}
+	presetID := res.Entries[0].ID
+
+	// Build a solid mid-gray 16x16 PNG in memory.
+	srcImg := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			srcImg.SetRGBA(x, y, stdcolor.RGBA{R: 120, G: 120, B: 120, A: 255})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, srcImg); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+
+	// 1. Export with full intensity brightens the mid-gray pixel (Exposure2012=+0.50).
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, makeExportRequest(t, presetID, "1.0", pngBuf.Bytes()))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/export status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("Content-Type = %q, want image/jpeg", ct)
+	}
+	outImg, err := jpeg.Decode(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("decode exported JPEG: %v", err)
+	}
+	r16, _, _, _ := outImg.At(8, 8).RGBA()
+	if uint8(r16>>8) <= 130 {
+		t.Errorf("expected +0.50 EV preset to brighten mid-gray 120, got %d", uint8(r16>>8))
+	}
+
+	// 2. Export with intensity=0 preserves original mid-gray (~120).
+	recZero := httptest.NewRecorder()
+	handler.ServeHTTP(recZero, makeExportRequest(t, presetID, "0", pngBuf.Bytes()))
+	if recZero.Code != http.StatusOK {
+		t.Fatalf("POST /api/export (intensity=0) status = %d, want 200", recZero.Code)
+	}
+	outZero, err := jpeg.Decode(bytes.NewReader(recZero.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("decode intensity=0 JPEG: %v", err)
+	}
+	rZero, _, _, _ := outZero.At(8, 8).RGBA()
+	if diff := int(rZero>>8) - 120; diff < -3 || diff > 3 {
+		t.Errorf("intensity=0 should preserve ~120 gray, got %d", uint8(rZero>>8))
+	}
+
+	// 3. Invalid image payload returns 400 Bad Request.
+	recBad := httptest.NewRecorder()
+	handler.ServeHTTP(recBad, makeExportRequest(t, presetID, "", []byte("not-an-image")))
+	if recBad.Code != http.StatusBadRequest {
+		t.Errorf("corrupt image status = %d, want 400", recBad.Code)
+	}
+
+	// 4. Unknown preset_id returns 404 Not Found.
+	rec404 := httptest.NewRecorder()
+	handler.ServeHTTP(rec404, makeExportRequest(t, "unknown-id", "", pngBuf.Bytes()))
+	if rec404.Code != http.StatusNotFound {
+		t.Errorf("unknown preset status = %d, want 404", rec404.Code)
 	}
 }

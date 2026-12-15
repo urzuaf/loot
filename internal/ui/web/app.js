@@ -422,7 +422,7 @@
     if (!state.photoFile || state.selectedID === ORIGINAL_ID) return;
 
     exportBtn.disabled = true;
-    setStatus("Exporting with ffmpeg...");
+    setStatus("Exporting...");
     try {
       const form = new FormData();
       form.append("image", state.photoFile);

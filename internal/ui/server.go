@@ -5,16 +5,18 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"io"
+	"image"
+	"image/jpeg"
+	_ "image/png"
 	"io/fs"
 	"net/http"
-	"os"
-	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
 	"hpa/internal/library"
+	"hpa/internal/lut"
 	"hpa/internal/meta"
 )
 
@@ -177,6 +179,16 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	intensity := float32(1.0)
+	if rawIntensity := strings.TrimSpace(r.FormValue("intensity")); rawIntensity != "" {
+		v, err := strconv.ParseFloat(rawIntensity, 32)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("invalid intensity %q", rawIntensity), http.StatusBadRequest)
+			return
+		}
+		intensity = float32(v)
+	}
+
 	file, header, err := r.FormFile("image")
 	if err != nil {
 		http.Error(w, fmt.Sprintf("missing image file: %v", err), http.StatusBadRequest)
@@ -184,52 +196,23 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	tmpDir, err := os.MkdirTemp("", "hpa-export-*")
+	src, _, err := image.Decode(file)
 	if err != nil {
-		http.Error(w, "failed to create temp directory", http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("unsupported or invalid image: %v", err), http.StatusBadRequest)
 		return
 	}
-	defer os.RemoveAll(tmpDir)
 
-	ext := filepath.Ext(header.Filename)
-	if ext == "" {
-		ext = ".jpg"
-	}
-	inPath := filepath.Join(tmpDir, "input"+ext)
-	outPath := filepath.Join(tmpDir, "output.jpg")
-
-	inFile, err := os.Create(inPath)
+	cube, err := lut.LoadDotCube(entry.CubePath)
 	if err != nil {
-		http.Error(w, "failed to write uploaded image", http.StatusInternalServerError)
-		return
-	}
-	if _, err := io.Copy(inFile, file); err != nil {
-		inFile.Close()
-		http.Error(w, "failed to save uploaded image", http.StatusInternalServerError)
-		return
-	}
-	inFile.Close()
-
-	filter := "lut3d=" + escapeFFmpegFilterPath(entry.CubePath)
-	cmd := exec.CommandContext(r.Context(), "ffmpeg",
-		"-y",
-		"-i", inPath,
-		"-vf", filter,
-		"-frames:v", "1",
-		"-update", "1",
-		"-q:v", "2",
-		outPath,
-	)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		http.Error(w, fmt.Sprintf("ffmpeg export failed: %v\n%s", err, stderr.String()), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("loading cached LUT: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	outBytes, err := os.ReadFile(outPath)
-	if err != nil {
-		http.Error(w, "failed to read exported image", http.StatusInternalServerError)
+	graded := lut.ApplyImage(src, cube, intensity)
+
+	var outBuf bytes.Buffer
+	if err := jpeg.Encode(&outBuf, graded, &jpeg.Options{Quality: 95}); err != nil {
+		http.Error(w, fmt.Sprintf("encoding JPEG: %v", err), http.StatusInternalServerError)
 		return
 	}
 
@@ -239,16 +222,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", downloadName))
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(outBytes)
-}
-
-func escapeFFmpegFilterPath(p string) string {
-	r := strings.NewReplacer(
-		`\`, `\\`,
-		`:`, `\:`,
-		`'`, `\'`,
-	)
-	return r.Replace(p)
+	_, _ = w.Write(outBuf.Bytes())
 }
 
 func sanitizeFilename(name string) string {
