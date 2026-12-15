@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"hpa/internal/library"
+	"hpa/internal/lut"
 )
 
 const testXMP = `<x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -228,5 +229,64 @@ func TestServer_ExportNativeJPEG(t *testing.T) {
 	handler.ServeHTTP(rec404, makeExportRequest(t, "unknown-id", "", pngBuf.Bytes()))
 	if rec404.Code != http.StatusNotFound {
 		t.Errorf("unknown preset status = %d, want 404", rec404.Code)
+	}
+}
+
+func TestServer_GetLUT_RGBA32F(t *testing.T) {
+	presetsDir := filepath.Join(t.TempDir(), "presets")
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	if err := os.MkdirAll(presetsDir, 0o755); err != nil {
+		t.Fatalf("mkdir presets: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(presetsDir, "warm.xmp"), []byte(testXMP), 0o644); err != nil {
+		t.Fatalf("write xmp: %v", err)
+	}
+
+	srv, res, err := NewServer(library.SyncOptions{
+		PresetsDir: presetsDir,
+		CacheDir:   cacheDir,
+		LUTSize:    5,
+	})
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	handler, err := srv.Handler()
+	if err != nil {
+		t.Fatalf("Handler failed: %v", err)
+	}
+	id := res.Entries[0].ID
+
+	// 1. format=rgba32f returns raw binary payload with X-LUT-Size header.
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/lut/"+id+"?format=rgba32f", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET ?format=rgba32f status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
+		t.Errorf("Content-Type = %q, want application/octet-stream", ct)
+	}
+	if sz := rec.Header().Get("X-LUT-Size"); sz != "5" {
+		t.Errorf("X-LUT-Size = %q, want 5", sz)
+	}
+	if rec.Body.Len() != 5*5*5*16 {
+		t.Fatalf("body len = %d, want %d", rec.Body.Len(), 5*5*5*16)
+	}
+	parsed, err := lut.ParseRGBA32F(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil || parsed.GetSize() != 5 {
+		t.Fatalf("ParseRGBA32F on response failed: parsed=%v err=%v", parsed, err)
+	}
+
+	// 2. format=cube still returns text .cube.
+	recCube := httptest.NewRecorder()
+	handler.ServeHTTP(recCube, httptest.NewRequest(http.MethodGet, "/api/lut/"+id+"?format=cube", nil))
+	if recCube.Code != http.StatusOK || !strings.Contains(recCube.Body.String(), "LUT_3D_SIZE 5") {
+		t.Errorf("GET ?format=cube unexpected response: status=%d", recCube.Code)
+	}
+
+	// 3. Unknown format returns 400 Bad Request.
+	recBad := httptest.NewRecorder()
+	handler.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/lut/"+id+"?format=invalid", nil))
+	if recBad.Code != http.StatusBadRequest {
+		t.Errorf("GET ?format=invalid status = %d, want 400", recBad.Code)
 	}
 }
