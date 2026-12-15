@@ -62,7 +62,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "  apply    Apply a preset (.xmp/.cube/name) to a photo or folder")
 	fmt.Fprintln(os.Stderr, "  list     List synced presets with short names for CLI usage")
 	fmt.Fprintln(os.Stderr, "  sync     Sync a folder of .xmp presets into cached .cube files")
-	fmt.Fprintln(os.Stderr, "  convert  Convert a single .xmp file into a .cube file")
+	fmt.Fprintln(os.Stderr, "  convert  Convert a single .xmp file into a .cube or .rgba32f LUT")
 	fmt.Fprintln(os.Stderr, "  demo     Generate identity and inverse test .cube files")
 }
 
@@ -241,13 +241,19 @@ func runSync(args []string) error {
 func runConvert(args []string) error {
 	fs := flag.NewFlagSet("convert", flag.ExitOnError)
 	xmpPath := fs.String("xmp", "", "path to an input .xmp preset file")
-	outPath := fs.String("out", "", "output .cube file path (defaults to cubes/<name>.cube)")
+	outPath := fs.String("out", "", "output file path (defaults to cubes/<name>.<format>)")
+	format := fs.String("format", "cube", "output LUT format: cube or rgba32f")
 	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *xmpPath == "" {
 		return fmt.Errorf("missing required -xmp flag")
+	}
+
+	fmtLower := strings.ToLower(strings.TrimSpace(*format))
+	if fmtLower != "cube" && fmtLower != "rgba32f" {
+		return fmt.Errorf("unsupported format %q (expected cube or rgba32f)", *format)
 	}
 
 	p, err := preset.LoadXMP(*xmpPath)
@@ -258,7 +264,7 @@ func runConvert(args []string) error {
 	out := *outPath
 	if out == "" {
 		base := strings.TrimSuffix(filepath.Base(*xmpPath), filepath.Ext(*xmpPath))
-		out = filepath.Join("cubes", base+".cube")
+		out = filepath.Join("cubes", base+"."+fmtLower)
 	}
 
 	title := p.Name
@@ -267,6 +273,9 @@ func runConvert(args []string) error {
 	}
 
 	cube := lut.Generate(*lutSize, color.BuildPipeline(p))
+	if fmtLower == "rgba32f" {
+		return writeRGBA32F(out, cube)
+	}
 	return writeCube(out, title, cube)
 }
 
@@ -306,5 +315,23 @@ func writeCube(outPath, title string, cube *lut.Cube) error {
 	}
 
 	fmt.Printf("LUT generated at %s (%d^3 points)\n", outPath, cube.GetSize())
+	return nil
+}
+
+func writeRGBA32F(outPath string, cube *lut.Cube) error {
+	dir := filepath.Dir(outPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("creating directory %s: %w", dir, err)
+	}
+
+	raw, err := lut.ToRGBA32F(cube)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(outPath, raw, 0o644); err != nil {
+		return fmt.Errorf("writing file %s: %w", outPath, err)
+	}
+
+	fmt.Printf("Binary RGBA32F LUT generated at %s (%d^3 points, %d bytes)\n", outPath, cube.GetSize(), len(raw))
 	return nil
 }
