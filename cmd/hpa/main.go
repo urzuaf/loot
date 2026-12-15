@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"hpa/internal/batch"
 	"hpa/internal/color"
 	"hpa/internal/library"
 	"hpa/internal/lut"
@@ -26,6 +29,10 @@ func main() {
 	switch os.Args[1] {
 	case "ui":
 		err = runUI(os.Args[2:])
+	case "apply":
+		err = runApply(os.Args[2:])
+	case "list":
+		err = runList(os.Args[2:])
 	case "sync":
 		err = runSync(os.Args[2:])
 	case "convert":
@@ -52,6 +59,8 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "Usage: %s <command> [flags]\n\n", meta.AppName)
 	fmt.Fprintln(os.Stderr, "Commands:")
 	fmt.Fprintln(os.Stderr, "  ui       Start the local two-panel real-time preview UI")
+	fmt.Fprintln(os.Stderr, "  apply    Apply a preset (.xmp/.cube/name) to a photo or folder")
+	fmt.Fprintln(os.Stderr, "  list     List synced presets with short names for CLI usage")
 	fmt.Fprintln(os.Stderr, "  sync     Sync a folder of .xmp presets into cached .cube files")
 	fmt.Fprintln(os.Stderr, "  convert  Convert a single .xmp file into a .cube file")
 	fmt.Fprintln(os.Stderr, "  demo     Generate identity and inverse test .cube files")
@@ -92,6 +101,107 @@ func runUI(args []string) error {
 	fmt.Printf("Open http://%s in your browser (Ctrl+C to stop)\n", *addr)
 
 	return http.ListenAndServe(*addr, handler)
+}
+
+func runApply(args []string) error {
+	defaultPresets, defaultCache, err := library.DefaultDirs()
+	if err != nil {
+		return err
+	}
+
+	fs := flag.NewFlagSet("apply", flag.ExitOnError)
+	presetRef := fs.String("preset", "", "preset file (.xmp/.cube), relative path, or name")
+	inPath := fs.String("in", "", "input photo file or directory")
+	outPath := fs.String("out", "", "output file or directory (required for directory input)")
+	intensity := fs.Float64("intensity", 1.0, "LUT blend intensity in [0.0, 1.0]")
+	quality := fs.Int("quality", 95, "JPEG output quality (1-100)")
+	workers := fs.Int("workers", 0, "number of parallel workers (0 = auto)")
+	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp presets")
+	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
+	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *presetRef == "" {
+		return fmt.Errorf("missing required -preset flag")
+	}
+	if *inPath == "" {
+		return fmt.Errorf("missing required -in flag")
+	}
+
+	resolved, err := library.ResolvePreset(*presetRef, library.SyncOptions{
+		PresetsDir: *presetsDir,
+		CacheDir:   *cacheDir,
+		LUTSize:    *lutSize,
+	})
+	if err != nil {
+		return err
+	}
+
+	start := time.Now()
+	res, err := batch.Apply(batch.Options{
+		InputPath:  *inPath,
+		OutputPath: *outPath,
+		Cube:       resolved.Cube,
+		PresetName: resolved.Name,
+		Intensity:  float32(*intensity),
+		Quality:    *quality,
+		Workers:    *workers,
+	})
+	if err != nil {
+		return err
+	}
+
+	elapsed := time.Since(start).Round(time.Millisecond)
+	fmt.Printf("Applied %q to %d image(s) in %s", resolved.Name, res.Processed, elapsed)
+	if res.Skipped > 0 {
+		fmt.Printf(" (%d skipped)", res.Skipped)
+	}
+	fmt.Println()
+	if len(res.Outputs) == 1 {
+		fmt.Printf("  -> %s\n", res.Outputs[0])
+	}
+	for _, fe := range res.Errors {
+		fmt.Fprintf(os.Stderr, "  ! failed %s: %v\n", fe.InputPath, fe.Err)
+	}
+	if len(res.Errors) > 0 {
+		return fmt.Errorf("%d image(s) failed to process", len(res.Errors))
+	}
+	return nil
+}
+
+func runList(args []string) error {
+	defaultPresets, defaultCache, err := library.DefaultDirs()
+	if err != nil {
+		return err
+	}
+
+	fs := flag.NewFlagSet("list", flag.ExitOnError)
+	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp presets")
+	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
+	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	res, err := library.Sync(library.SyncOptions{
+		PresetsDir: *presetsDir,
+		CacheDir:   *cacheDir,
+		LUTSize:    *lutSize,
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(res.Entries) == 0 {
+		fmt.Printf("No presets found in %s\n", *presetsDir)
+		return nil
+	}
+	for _, e := range res.Entries {
+		shortRef := strings.TrimSuffix(e.RelPath, path.Ext(e.RelPath))
+		fmt.Printf("%-45s  %s\n", shortRef, e.Name)
+	}
+	return nil
 }
 
 func runSync(args []string) error {
