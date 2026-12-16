@@ -130,3 +130,33 @@ func TestLoadDotCube_File(t *testing.T) {
 		t.Fatalf("expected error for missing file, got nil")
 	}
 }
+
+func TestParseDotCubeWithTitle(t *testing.T) {
+	body := "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n"
+
+	tests := []struct {
+		name      string
+		header    string
+		wantTitle string
+	}{
+		{name: "double quoted", header: "TITLE \"Cinema Warm\"\n", wantTitle: "Cinema Warm"},
+		{name: "single quoted", header: "TITLE 'Film Matte'\n", wantTitle: "Film Matte"},
+		{name: "unquoted", header: "TITLE Unquoted Look\n", wantTitle: "Unquoted Look"},
+		{name: "missing title", header: "", wantTitle: ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c, title, err := ParseDotCubeWithTitle(strings.NewReader(tc.header + body))
+			if err != nil {
+				t.Fatalf("ParseDotCubeWithTitle failed: %v", err)
+			}
+			if c.GetSize() != 2 {
+				t.Fatalf("size = %d, want 2", c.GetSize())
+			}
+			if title != tc.wantTitle {
+				t.Errorf("title = %q, want %q", title, tc.wantTitle)
+			}
+		})
+	}
+}

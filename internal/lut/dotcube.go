@@ -13,9 +13,17 @@ import (
 
 // ParseDotCube parses a standard Adobe .cube 3D LUT from r (B -> G -> R order).
 func ParseDotCube(r io.Reader) (*Cube, error) {
+	c, _, err := ParseDotCubeWithTitle(r)
+	return c, err
+}
+
+// ParseDotCubeWithTitle parses a standard Adobe .cube 3D LUT from r and returns
+// both the cube and its optional TITLE header (with surrounding quotes stripped).
+func ParseDotCubeWithTitle(r io.Reader) (*Cube, string, error) {
 	scanner := bufio.NewScanner(r)
 	var (
 		cube  *Cube
+		title string
 		size  int
 		count int
 		total int
@@ -29,8 +37,16 @@ func ParseDotCube(r io.Reader) (*Cube, error) {
 			continue
 		}
 
-		if strings.HasPrefix(line, "TITLE") ||
-			strings.HasPrefix(line, "DOMAIN_MIN") ||
+		if strings.HasPrefix(line, "TITLE") {
+			rest := strings.TrimSpace(strings.TrimPrefix(line, "TITLE"))
+			if len(rest) >= 2 && ((rest[0] == '"' && rest[len(rest)-1] == '"') || (rest[0] == '\'' && rest[len(rest)-1] == '\'')) {
+				rest = rest[1 : len(rest)-1]
+			}
+			title = strings.TrimSpace(rest)
+			continue
+		}
+
+		if strings.HasPrefix(line, "DOMAIN_MIN") ||
 			strings.HasPrefix(line, "DOMAIN_MAX") {
 			continue
 		}
@@ -38,11 +54,11 @@ func ParseDotCube(r io.Reader) (*Cube, error) {
 		if strings.HasPrefix(line, "LUT_3D_SIZE") {
 			fields := strings.Fields(line)
 			if len(fields) < 2 {
-				return nil, fmt.Errorf("line %d: missing LUT_3D_SIZE value", lineNum)
+				return nil, "", fmt.Errorf("line %d: missing LUT_3D_SIZE value", lineNum)
 			}
 			n, err := strconv.Atoi(fields[1])
 			if err != nil || n < 2 {
-				return nil, fmt.Errorf("line %d: invalid LUT_3D_SIZE %q", lineNum, fields[1])
+				return nil, "", fmt.Errorf("line %d: invalid LUT_3D_SIZE %q", lineNum, fields[1])
 			}
 			size = n
 			total = size * size * size
@@ -51,29 +67,29 @@ func ParseDotCube(r io.Reader) (*Cube, error) {
 		}
 
 		if cube == nil {
-			return nil, fmt.Errorf("line %d: LUT data found before LUT_3D_SIZE", lineNum)
+			return nil, "", fmt.Errorf("line %d: LUT data found before LUT_3D_SIZE", lineNum)
 		}
 
 		fields := strings.Fields(line)
 		if len(fields) != 3 {
-			return nil, fmt.Errorf("line %d: expected 3 RGB values, got %d", lineNum, len(fields))
+			return nil, "", fmt.Errorf("line %d: expected 3 RGB values, got %d", lineNum, len(fields))
 		}
 
 		rv, err := strconv.ParseFloat(fields[0], 32)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: invalid R value %q: %w", lineNum, fields[0], err)
+			return nil, "", fmt.Errorf("line %d: invalid R value %q: %w", lineNum, fields[0], err)
 		}
 		gv, err := strconv.ParseFloat(fields[1], 32)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: invalid G value %q: %w", lineNum, fields[1], err)
+			return nil, "", fmt.Errorf("line %d: invalid G value %q: %w", lineNum, fields[1], err)
 		}
 		bv, err := strconv.ParseFloat(fields[2], 32)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: invalid B value %q: %w", lineNum, fields[2], err)
+			return nil, "", fmt.Errorf("line %d: invalid B value %q: %w", lineNum, fields[2], err)
 		}
 
 		if count >= total {
-			return nil, fmt.Errorf("line %d: too many LUT entries (expected %d)", lineNum, total)
+			return nil, "", fmt.Errorf("line %d: too many LUT entries (expected %d)", lineNum, total)
 		}
 
 		ri := count % size
@@ -87,16 +103,16 @@ func ParseDotCube(r io.Reader) (*Cube, error) {
 		count++
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("reading .cube: %w", err)
+		return nil, "", fmt.Errorf("reading .cube: %w", err)
 	}
 
 	if cube == nil {
-		return nil, fmt.Errorf("missing LUT_3D_SIZE header")
+		return nil, "", fmt.Errorf("missing LUT_3D_SIZE header")
 	}
 	if count != total {
-		return nil, fmt.Errorf("incomplete .cube data: got %d entries, want %d", count, total)
+		return nil, "", fmt.Errorf("incomplete .cube data: got %d entries, want %d", count, total)
 	}
-	return cube, nil
+	return cube, title, nil
 }
 
 // LoadDotCube reads and parses a .cube 3D LUT file from disk.
