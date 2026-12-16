@@ -9,10 +9,12 @@ struct HPAApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .frame(minWidth: 880, minHeight: 560)
+                .frame(minWidth: 900, minHeight: 580)
+                .background(WindowAppearanceAccessor())
         }
         .windowStyle(.titleBar)
-        .defaultSize(width: 1120, height: 720)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 1160, height: 740)
     }
 }
 

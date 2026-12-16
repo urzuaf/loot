@@ -12,12 +12,15 @@ enum SidebarSelection: Hashable {
 @MainActor
 final class LibraryViewModel: ObservableObject {
     @Published var entries: [PresetEntry] = []
+    @Published var searchText: String = ""
     @Published var selection: SidebarSelection? = .original {
         didSet { renderCurrentSelection() }
     }
     @Published var renderedImage: NSImage?
     @Published var photoName: String?
     @Published var photoResolution: String?
+    @Published var activePresetsDir: String = ""
+    @Published var customPresetsDir: String?
     @Published var statusText: String = "Ready"
     @Published var engineVersion: String = ""
     @Published var isSyncing: Bool = false
@@ -28,6 +31,22 @@ final class LibraryViewModel: ObservableObject {
     private var previewSourceImage: CIImage?
 
     private static let maxPreviewDimension: CGFloat = 2400
+    private static let customPresetsDirKey = "hpa.customPresetsDir"
+
+    init() {
+        let saved = UserDefaults.standard.string(forKey: Self.customPresetsDirKey)
+        if let saved, !saved.isEmpty {
+            self.customPresetsDir = saved
+        }
+    }
+
+    var filteredTree: PresetFolderNode {
+        buildPresetTree(from: filterPresets(entries, query: searchText))
+    }
+
+    var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     func sync() async {
         isSyncing = true
@@ -36,13 +55,14 @@ final class LibraryViewModel: ObservableObject {
         defer { isSyncing = false }
 
         let env = ProcessInfo.processInfo.environment
-        let presetsDir = env["HPA_PRESETS_DIR"]
+        let presetsDir = env["HPA_PRESETS_DIR"] ?? customPresetsDir
         let cacheDir = env["HPA_CACHE_DIR"]
 
         do {
             let payload = try await bridge.sync(presetsDir: presetsDir, cacheDir: cacheDir)
             renderer.clearLUTCache()
             entries = payload.entries
+            activePresetsDir = payload.presetsDir
             engineVersion = payload.engineVersion
 
             if case .preset(let current) = selection,
@@ -52,11 +72,37 @@ final class LibraryViewModel: ObservableObject {
                 renderCurrentSelection()
             }
 
-            statusText = "\(payload.entries.count) presets ready (engine \(payload.engineVersion))"
+            statusText = "\(payload.entries.count) presets · engine \(payload.engineVersion)"
         } catch {
             errorMessage = error.localizedDescription
             statusText = "Sync failed"
         }
+    }
+
+    func choosePresetsFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Select Presets Folder"
+
+        if panel.runModal() == .OK, let url = panel.url {
+            customPresetsDir = url.path
+            UserDefaults.standard.set(url.path, forKey: Self.customPresetsDirKey)
+            Task { await sync() }
+        }
+    }
+
+    func resetToDefaultPresetsFolder() {
+        customPresetsDir = nil
+        UserDefaults.standard.removeObject(forKey: Self.customPresetsDirKey)
+        Task { await sync() }
+    }
+
+    func revealPresetsInFinder() {
+        let path = activePresetsDir.isEmpty ? customPresetsDir : activePresetsDir
+        guard let path, !path.isEmpty else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 
     func openPhotoPanel() {
@@ -118,11 +164,71 @@ final class LibraryViewModel: ObservableObject {
     }
 }
 
+struct PresetRowView: View {
+    let entry: PresetEntry
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: entry.format == "cube" ? "cube" : "slider.horizontal.3")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 14)
+
+            Text(entry.name)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Text(entry.format.uppercased())
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(.quaternary, in: Capsule())
+        }
+        .padding(.vertical, 1)
+    }
+}
+
+struct FolderDisclosureView: View {
+    let folder: PresetFolderNode
+    let forceExpand: Bool
+    @State private var isExpanded = true
+
+    var body: some View {
+        DisclosureGroup(
+            isExpanded: Binding(
+                get: { forceExpand || isExpanded },
+                set: { isExpanded = $0 }
+            )
+        ) {
+            ForEach(folder.subfolders) { sub in
+                FolderDisclosureView(folder: sub, forceExpand: forceExpand)
+            }
+            ForEach(folder.presets) { entry in
+                PresetRowView(entry: entry)
+                    .tag(SidebarSelection.preset(entry))
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Label(folder.name, systemImage: "folder")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Text("\(folder.totalPresetCount)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+}
+
 struct ContentView: View {
     @StateObject private var model = LibraryViewModel()
     @State private var isDropTargeted = false
 
     var body: some View {
+        let tree = model.filteredTree
+
         NavigationSplitView {
             List(selection: $model.selection) {
                 Section {
@@ -130,32 +236,38 @@ struct ContentView: View {
                         .tag(SidebarSelection.original)
                 }
 
-                Section("Presets (\(model.entries.count))") {
-                    ForEach(model.entries) { entry in
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.name)
-                                    .lineLimit(1)
-                                Text(entry.relPath)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Text(entry.format.uppercased())
-                                .font(.caption2.monospaced())
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(.quaternary, in: Capsule())
+                if !tree.presets.isEmpty {
+                    Section("Presets") {
+                        ForEach(tree.presets) { entry in
+                            PresetRowView(entry: entry)
+                                .tag(SidebarSelection.preset(entry))
                         }
-                        .tag(SidebarSelection.preset(entry))
                     }
+                }
+
+                if !tree.subfolders.isEmpty {
+                    Section("Folders") {
+                        ForEach(tree.subfolders) { folder in
+                            FolderDisclosureView(folder: folder, forceExpand: model.isSearching)
+                        }
+                    }
+                }
+
+                if tree.totalPresetCount == 0 && !model.isSyncing {
+                    Text(model.isSearching ? "No matching presets" : "No presets in folder")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .listStyle(.sidebar)
+            .searchable(text: $model.searchText, placement: .sidebar, prompt: "Filter presets")
             .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
             .safeAreaInset(edge: .bottom) {
-                HStack {
+                HStack(spacing: 6) {
+                    if model.isSyncing {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
                     Text(model.statusText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -164,19 +276,26 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(.bar)
+                .background(.ultraThinMaterial)
             }
         } detail: {
             ZStack {
-                Color(nsColor: .windowBackgroundColor)
+                VisualEffectView(material: .underWindowBackground, blendingMode: .behindWindow)
+                    .ignoresSafeArea()
 
                 if let image = model.renderedImage {
                     Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-                        .padding(24)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.42), radius: 24, y: 10)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 18)
+                        .padding(.bottom, 58)
                 } else if let err = model.errorMessage {
                     ContentUnavailableView(
                         "Unable to Load",
@@ -186,48 +305,65 @@ struct ContentView: View {
                 } else {
                     VStack(spacing: 12) {
                         Image(systemName: "photo.on.rectangle.angled")
-                            .font(.system(size: 48))
+                            .font(.system(size: 52, weight: .light))
                             .foregroundStyle(.secondary)
-                        Text("Drop a photo here or click Open Photo")
+                        Text("Drop a photo here or press ⌘O")
                             .font(.title3.weight(.medium))
-                        Text("Supports JPEG, PNG, HEIC, and TIFF · GPU preview via Metal")
+                        Text("JPEG, PNG, HEIC, TIFF · Real-time Metal GPU preview")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(32)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                    )
                 }
 
                 if isDropTargeted {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                         .padding(14)
                         .allowsHitTesting(false)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom) {
+
+                // Floating translucent info pill at the bottom of the canvas.
                 if let name = model.photoName, let res = model.photoResolution {
-                    HStack {
-                        Text(name)
-                            .fontWeight(.medium)
-                        Text("·")
-                            .foregroundStyle(.tertiary)
-                        Text(res)
-                            .foregroundStyle(.secondary)
+                    VStack {
                         Spacer()
-                        if case .preset(let entry) = model.selection {
-                            Text("\(entry.name) (\(entry.lutSize)³)")
+                        HStack(spacing: 10) {
+                            Text(name)
+                                .fontWeight(.medium)
+                            Text("·")
+                                .foregroundStyle(.tertiary)
+                            Text(res)
                                 .foregroundStyle(.secondary)
-                        } else {
-                            Text("Original")
-                                .foregroundStyle(.secondary)
+                            Divider()
+                                .frame(height: 12)
+                            if case .preset(let entry) = model.selection {
+                                Label("\(entry.name) (\(entry.lutSize)³)", systemImage: "sparkles")
+                                    .foregroundStyle(.primary)
+                            } else {
+                                Text("Original")
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        .font(.caption)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
+                        )
+                        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                        .padding(.bottom, 16)
                     }
-                    .font(.caption)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(.bar)
+                    .allowsHitTesting(false)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
                 handleDrop(providers: providers)
             }
@@ -240,6 +376,32 @@ struct ContentView: View {
                     Label("Open Photo", systemImage: "photo.badge.plus")
                 }
                 .keyboardShortcut("o", modifiers: .command)
+
+                Menu {
+                    Button {
+                        model.revealPresetsInFinder()
+                    } label: {
+                        Label("Reveal Presets Folder in Finder", systemImage: "folder")
+                    }
+                    .disabled(model.activePresetsDir.isEmpty && model.customPresetsDir == nil)
+
+                    Button {
+                        model.choosePresetsFolder()
+                    } label: {
+                        Label("Choose Presets Folder…", systemImage: "folder.badge.gearshape")
+                    }
+
+                    if model.customPresetsDir != nil {
+                        Divider()
+                        Button {
+                            model.resetToDefaultPresetsFolder()
+                        } label: {
+                            Label("Use Default (~/.hpa/presets)", systemImage: "arrow.uturn.backward")
+                        }
+                    }
+                } label: {
+                    Label("Presets Folder", systemImage: "folder")
+                }
 
                 Button {
                     Task { await model.sync() }
