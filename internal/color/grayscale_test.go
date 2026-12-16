@@ -32,4 +32,11 @@ func TestApplyGrayscale(t *testing.T) {
 	if bwBlueDark.R >= bwBlueBase.R {
 		t.Errorf("negative GrayMixerBlue should darken blue in B&W: got %.4f vs %.4f", bwBlueDark.R, bwBlueBase.R)
 	}
+
+	// Pure sRGB blue (0,0,1) has physical linear luminance 0.0722 -> sRGB ~0.299.
+	pureBlueBW := ApplyGrayscale(RGB{R: 0, G: 0, B: 1}, true, preset.HSLChannels{})
+	want := LinearToSRGBChannel(0.0722)
+	if !almostEqual(pureBlueBW.R, want, 1e-3) {
+		t.Errorf("pure blue B&W = %.4f, want physically accurate sRGB %.4f", pureBlueBW.R, want)
+	}
 }

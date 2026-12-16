@@ -3,13 +3,15 @@ package color
 import "hpa/internal/preset"
 
 // ApplyGrayscale converts an sRGB color to Black & White when enabled,
-// modulating each color band's luminance contribution via the 8-band GrayMixer.
+// computing physically accurate linear Rec. 709 luminance before encoding back
+// to sRGB and modulating each color band via the 8-band GrayMixer.
 func ApplyGrayscale(c RGB, enabled bool, mixer preset.HSLChannels) RGB {
 	if !enabled {
 		return c
 	}
 
-	y := float64(clamp01(Luminance(c)))
+	linLuma := clamp01(Luminance(SRGBToLinear(c)))
+	y := float64(LinearToSRGBChannel(linLuma))
 	if !mixer.IsZero() {
 		hsl := RGBToHSL(c)
 		if hsl.S > 1e-5 {

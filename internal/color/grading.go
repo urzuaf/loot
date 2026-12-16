@@ -46,8 +46,13 @@ func ApplySplitToning(c RGB, cg preset.ColorGrading) RGB {
 		pivot = 0.9
 	}
 
-	shadowWeight := clamp01(1.0 - luma/pivot)
-	highlightWeight := clamp01((luma - pivot) / (1.0 - pivot))
+	blend := float64(clamp01(cg.Blending / 100.0))
+	power := 1.6 - 0.9*blend
+
+	rawShadow := float64(clamp01(1.0 - luma/pivot))
+	rawHighlight := float64(clamp01((luma - pivot) / (1.0 - pivot)))
+	shadowWeight := float32(math.Pow(rawShadow, power))
+	highlightWeight := float32(math.Pow(rawHighlight, power))
 
 	out := c
 	out = blendTint(out, cg.Shadows.Hue, cg.Shadows.Saturation, shadowWeight)

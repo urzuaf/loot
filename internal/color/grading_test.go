@@ -87,3 +87,20 @@ func TestApplyColorGradingLuminance(t *testing.T) {
 		t.Errorf("negative highlight lum should darken brights, got %+v", got)
 	}
 }
+
+func TestApplySplitToning_BlendingControlsOverlap(t *testing.T) {
+	// Near the pivot (0.42), higher Blending should give stronger shadow tint reach
+	// than Blending=0 (tight separation).
+	nearPivot := RGB{R: 0.42, G: 0.42, B: 0.42}
+	tight := ApplySplitToning(nearPivot, preset.ColorGrading{
+		Shadows:  preset.ColorWheel{Hue: 40, Saturation: 80},
+		Blending: 0,
+	})
+	wide := ApplySplitToning(nearPivot, preset.ColorGrading{
+		Shadows:  preset.ColorWheel{Hue: 40, Saturation: 80},
+		Blending: 100,
+	})
+	if (wide.R - wide.B) <= (tight.R - tight.B) {
+		t.Errorf("Blending=100 should extend shadow tint further into midtones than Blending=0: wide=%+v tight=%+v", wide, tight)
+	}
+}
