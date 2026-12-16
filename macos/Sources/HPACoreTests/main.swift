@@ -196,6 +196,21 @@ func testFilterPresetsByNameAndPath() throws {
     try expect(film.totalPresetCount == 2, "film totalPresetCount = \(film.totalPresetCount), want 2")
 }
 
+func testFlattenPresetTreeMatchesSidebarOrder() throws {
+    let entries = [
+        PresetEntry(id: "1", name: "Root Preset", format: "xmp", relPath: "root.xmp", sourcePath: "", cubePath: "", rgba32fPath: "", lutSize: 33),
+        PresetEntry(id: "2", name: "Portra", format: "xmp", relPath: "film/kodak/portra.xmp", sourcePath: "", cubePath: "", rgba32fPath: "", lutSize: 33),
+        PresetEntry(id: "3", name: "B&W Classic", format: "cube", relPath: "bw/classic.cube", sourcePath: "", cubePath: "", rgba32fPath: "", lutSize: 33),
+        PresetEntry(id: "4", name: "Gold", format: "xmp", relPath: "film/gold.xmp", sourcePath: "", cubePath: "", rgba32fPath: "", lutSize: 33),
+    ]
+
+    let tree = buildPresetTree(from: entries)
+    let flat = flattenPresetTree(tree)
+    // Sidebar renders root presets first, then folders alphabetically (bw, then film -> kodak -> film presets).
+    // Wait: FolderDisclosureView renders subfolders first, then presets — let's match exact visual order!
+    try expect(flat.map(\.name) == ["Root Preset", "B&W Classic", "Portra", "Gold"], "unexpected flattened order: \(flat.map(\.name))")
+}
+
 @main
 struct Runner {
     static func main() async {
@@ -205,6 +220,7 @@ struct Runner {
             ("testBridgeFailsCleanlyOnInvalidBinary", { try await testBridgeFailsCleanlyOnInvalidBinary() }),
             ("testLUTRendererIdentityInverseAndIntensity", { try testLUTRendererIdentityInverseAndIntensity() }),
             ("testFilterPresetsByNameAndPath", { try testFilterPresetsByNameAndPath() }),
+            ("testFlattenPresetTreeMatchesSidebarOrder", { try testFlattenPresetTreeMatchesSidebarOrder() }),
         ]
 
         var passed = 0

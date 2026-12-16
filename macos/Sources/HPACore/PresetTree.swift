@@ -86,3 +86,20 @@ public func filterPresets(_ entries: [PresetEntry], query: String) -> [PresetEnt
             entry.relPath.localizedCaseInsensitiveContains(trimmed)
     }
 }
+
+/// Flattens a preset folder tree into the exact visual order rendered in the sidebar:
+/// root presets first, then each subfolder recursively (subfolders followed by presets).
+public func flattenPresetTree(_ root: PresetFolderNode) -> [PresetEntry] {
+    var result: [PresetEntry] = root.presets
+    for folder in root.subfolders {
+        appendFolder(folder, to: &result)
+    }
+    return result
+}
+
+private func appendFolder(_ folder: PresetFolderNode, to result: inout [PresetEntry]) {
+    for sub in folder.subfolders {
+        appendFolder(sub, to: &result)
+    }
+    result.append(contentsOf: folder.presets)
+}
