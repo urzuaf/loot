@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net/http"
@@ -180,6 +181,7 @@ func runList(args []string) error {
 	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp and .cube presets")
 	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
 	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
+	asJSON := fs.Bool("json", false, "output synced library as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -191,6 +193,10 @@ func runList(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+
+	if *asJSON {
+		return writeSyncJSON(*presetsDir, *cacheDir, res)
 	}
 
 	if len(res.Entries) == 0 {
@@ -214,6 +220,7 @@ func runSync(args []string) error {
 	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp and .cube presets")
 	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
 	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
+	asJSON := fs.Bool("json", false, "output synced library as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -227,6 +234,10 @@ func runSync(args []string) error {
 		return err
 	}
 
+	if *asJSON {
+		return writeSyncJSON(*presetsDir, *cacheDir, res)
+	}
+
 	fmt.Printf("Sync complete (engine %s): %d generated, %d cached, %d removed (%d total)\n",
 		meta.EngineVersion, res.Generated, res.Cached, res.Removed, len(res.Entries))
 	for _, e := range res.Entries {
@@ -236,6 +247,48 @@ func runSync(args []string) error {
 		fmt.Fprintf(os.Stderr, "  ! skipped %s: %v\n", fe.RelPath, fe.Err)
 	}
 	return nil
+}
+
+type syncErrorDTO struct {
+	RelPath string `json:"rel_path"`
+	Error   string `json:"error"`
+}
+
+type syncJSONPayload struct {
+	AppVersion    string          `json:"app_version"`
+	EngineVersion string          `json:"engine_version"`
+	PresetsDir    string          `json:"presets_dir"`
+	CacheDir      string          `json:"cache_dir"`
+	Generated     int             `json:"generated"`
+	Cached        int             `json:"cached"`
+	Removed       int             `json:"removed"`
+	Errors        []syncErrorDTO  `json:"errors"`
+	Entries       []library.Entry `json:"entries"`
+}
+
+func writeSyncJSON(presetsDir, cacheDir string, res *library.SyncResult) error {
+	errs := make([]syncErrorDTO, len(res.Errors))
+	for i, fe := range res.Errors {
+		errs[i] = syncErrorDTO{RelPath: fe.RelPath, Error: fe.Err.Error()}
+	}
+	entries := res.Entries
+	if entries == nil {
+		entries = []library.Entry{}
+	}
+
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(syncJSONPayload{
+		AppVersion:    meta.AppVersion,
+		EngineVersion: meta.EngineVersion,
+		PresetsDir:    presetsDir,
+		CacheDir:      cacheDir,
+		Generated:     res.Generated,
+		Cached:        res.Cached,
+		Removed:       res.Removed,
+		Errors:        errs,
+		Entries:       entries,
+	})
 }
 
 func runConvert(args []string) error {
