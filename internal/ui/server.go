@@ -164,21 +164,10 @@ func (s *Server) handleGetLUT(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		http.ServeFile(w, r, entry.CubePath)
 	case "rgba32f":
-		cube, err := lut.LoadDotCube(entry.CubePath)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("loading cached LUT: %v", err), http.StatusInternalServerError)
-			return
-		}
-		raw, err := lut.ToRGBA32F(cube)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("encoding rgba32f LUT: %v", err), http.StatusInternalServerError)
-			return
-		}
 		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("X-LUT-Size", strconv.Itoa(cube.GetSize()))
+		w.Header().Set("X-LUT-Size", strconv.Itoa(entry.LUTSize))
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(raw)
+		http.ServeFile(w, r, entry.RGBA32FPath)
 	default:
 		http.Error(w, fmt.Sprintf("unsupported format %q (expected cube or rgba32f)", format), http.StatusBadRequest)
 	}
