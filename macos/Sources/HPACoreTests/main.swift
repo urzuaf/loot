@@ -177,6 +177,25 @@ func expectNonNil<T>(_ value: T?, _ label: String) throws -> T {
     return value
 }
 
+func testFilterPresetsByNameAndPath() throws {
+    let entries = [
+        PresetEntry(id: "1", name: "Warm Sunset", format: "xmp", relPath: "film/warm.xmp", sourcePath: "", cubePath: "", rgba32fPath: "", lutSize: 33),
+        PresetEntry(id: "2", name: "Portra 400", format: "xmp", relPath: "film/kodak/portra.xmp", sourcePath: "", cubePath: "", rgba32fPath: "", lutSize: 33),
+        PresetEntry(id: "3", name: "B&W Classic", format: "cube", relPath: "bw/classic.cube", sourcePath: "", cubePath: "", rgba32fPath: "", lutSize: 33),
+    ]
+
+    try expect(filterPresets(entries, query: "").count == 3, "empty query should return all")
+    try expect(filterPresets(entries, query: "   ").count == 3, "whitespace query should return all")
+    try expect(filterPresets(entries, query: "portra").map(\.id) == ["2"], "name match failed")
+    try expect(filterPresets(entries, query: "FILM/").map(\.id) == ["1", "2"], "path match failed")
+    try expect(filterPresets(entries, query: "nonexistent").isEmpty, "non-matching query should be empty")
+
+    let tree = buildPresetTree(from: entries)
+    try expect(tree.totalPresetCount == 3, "root totalPresetCount = \(tree.totalPresetCount), want 3")
+    let film = tree.subfolders[1]
+    try expect(film.totalPresetCount == 2, "film totalPresetCount = \(film.totalPresetCount), want 2")
+}
+
 @main
 struct Runner {
     static func main() async {
@@ -185,6 +204,7 @@ struct Runner {
             ("testBuildPresetTreeGroupsAndSortsFolders", { try testBuildPresetTreeGroupsAndSortsFolders() }),
             ("testBridgeFailsCleanlyOnInvalidBinary", { try await testBridgeFailsCleanlyOnInvalidBinary() }),
             ("testLUTRendererIdentityInverseAndIntensity", { try testLUTRendererIdentityInverseAndIntensity() }),
+            ("testFilterPresetsByNameAndPath", { try testFilterPresetsByNameAndPath() }),
         ]
 
         var passed = 0

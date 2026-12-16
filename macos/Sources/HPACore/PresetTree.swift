@@ -13,6 +13,11 @@ public struct PresetFolderNode: Identifiable, Sendable, Equatable {
         self.subfolders = subfolders
         self.presets = presets
     }
+
+    /// Total number of presets inside this folder and all nested subfolders.
+    public var totalPresetCount: Int {
+        presets.count + subfolders.reduce(0) { $0 + $1.totalPresetCount }
+    }
 }
 
 private final class MutableFolderNode {
@@ -68,4 +73,16 @@ public func buildPresetTree(from entries: [PresetEntry]) -> PresetFolderNode {
     }
 
     return root.freeze()
+}
+
+/// Filters preset entries case-insensitively by friendly name or relative path.
+public func filterPresets(_ entries: [PresetEntry], query: String) -> [PresetEntry] {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+        return entries
+    }
+    return entries.filter { entry in
+        entry.name.localizedCaseInsensitiveContains(trimmed) ||
+            entry.relPath.localizedCaseInsensitiveContains(trimmed)
+    }
 }
