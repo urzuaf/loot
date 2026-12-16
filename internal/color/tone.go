@@ -169,7 +169,7 @@ func ApplyVibrance(c RGB, vibrance float32) RGB {
 	}
 
 	maxC := math.Max(float64(c.R), math.Max(float64(c.G), float64(c.B)))
-	minC := math.Min(float64(c.R), math.Min(float64(c.G), float64(c.B)))
+	minC := math.Max(0, math.Min(float64(c.R), math.Min(float64(c.G), float64(c.B))))
 	if maxC <= 1e-6 {
 		return c
 	}

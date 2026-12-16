@@ -320,4 +320,11 @@ func TestApplyVibrance_ProtectsSkinTones(t *testing.T) {
 	if blueBoost <= skinBoost*1.3 {
 		t.Errorf("Vibrance should boost blue (%.4f) noticeably more than skin tones (%.4f)", blueBoost, skinBoost)
 	}
+
+	// Out-of-gamut negative channel (e.g. from PrimaryMatrix) must not invert Vibrance.
+	outOfGamut := RGB{R: 0.8, G: -0.1, B: 0.1}
+	gotOOG := ApplyVibrance(outOfGamut, 50)
+	if gotOOG.R < outOfGamut.R {
+		t.Errorf("positive Vibrance with negative channel should not desaturate: got %+v", gotOOG)
+	}
 }
