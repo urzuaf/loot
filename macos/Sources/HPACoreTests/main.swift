@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreImage
 import Foundation
 import HPACore
 
@@ -90,6 +92,91 @@ func testBridgeFailsCleanlyOnInvalidBinary() async throws {
     }
 }
 
+func makeTestCubeData(size: Int, invert: Bool) -> Data {
+    var floats: [Float] = []
+    floats.reserveCapacity(size * size * size * 4)
+    let denom = Float(size - 1)
+    for b in 0..<size {
+        for g in 0..<size {
+            for r in 0..<size {
+                var rf = Float(r) / denom
+                var gf = Float(g) / denom
+                var bf = Float(b) / denom
+                if invert {
+                    rf = 1.0 - rf
+                    gf = 1.0 - gf
+                    bf = 1.0 - bf
+                }
+                floats.append(rf)
+                floats.append(gf)
+                floats.append(bf)
+                floats.append(1.0)
+            }
+        }
+    }
+    return floats.withUnsafeBufferPointer { Data(buffer: $0) }
+}
+
+func sampleRGB(_ cgImage: CGImage) -> (Double, Double, Double) {
+    var rgba = [UInt8](repeating: 0, count: 4)
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    let ctx = CGContext(
+        data: &rgba,
+        width: 1,
+        height: 1,
+        bitsPerComponent: 8,
+        bytesPerRow: 4,
+        space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )!
+    ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return (Double(rgba[0]) / 255.0, Double(rgba[1]) / 255.0, Double(rgba[2]) / 255.0)
+}
+
+func almostEqual(_ a: Double, _ b: Double, eps: Double = 0.03) -> Bool {
+    abs(a - b) <= eps
+}
+
+func testLUTRendererIdentityInverseAndIntensity() throws {
+    let renderer = LUTRenderer()
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    let solidColor = CIColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1.0, colorSpace: srgb)!
+    let src = CIImage(color: solidColor).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+
+    let idData = makeTestCubeData(size: 3, invert: false)
+    let invData = makeTestCubeData(size: 3, invert: true)
+
+    // 1. Identity preserves color.
+    let idCG = try expectNonNil(renderer.renderCGImage(renderer.applyLUT(to: src, rgba32fData: idData, lutSize: 3, intensity: 1.0)), "idCG")
+    let (ir, ig, ib) = sampleRGB(idCG)
+    try expect(almostEqual(ir, 0.2) && almostEqual(ig, 0.5) && almostEqual(ib, 0.8), "identity got (\(ir), \(ig), \(ib))")
+
+    // 2. Inverse at intensity 1.0 inverts RGB -> (0.8, 0.5, 0.2).
+    let invCG = try expectNonNil(renderer.renderCGImage(renderer.applyLUT(to: src, rgba32fData: invData, lutSize: 3, intensity: 1.0)), "invCG")
+    let (vr, vg, vb) = sampleRGB(invCG)
+    try expect(almostEqual(vr, 0.8) && almostEqual(vg, 0.5) && almostEqual(vb, 0.2), "inverse 1.0 got (\(vr), \(vg), \(vb))")
+
+    // 3. Inverse at intensity 0.0 leaves original unchanged.
+    let zeroCG = try expectNonNil(renderer.renderCGImage(renderer.applyLUT(to: src, rgba32fData: invData, lutSize: 3, intensity: 0.0)), "zeroCG")
+    let (zr, zg, zb) = sampleRGB(zeroCG)
+    try expect(almostEqual(zr, 0.2) && almostEqual(zg, 0.5) && almostEqual(zb, 0.8), "inverse 0.0 got (\(zr), \(zg), \(zb))")
+
+    // 4. Inverse at intensity 0.5 blends in CoreImage's linear working space (~0.60, 0.50, 0.60 in sRGB).
+    let halfCG = try expectNonNil(renderer.renderCGImage(renderer.applyLUT(to: src, rgba32fData: invData, lutSize: 3, intensity: 0.5)), "halfCG")
+    let (hr, hg, hb) = sampleRGB(halfCG)
+    try expect(almostEqual(hr, 0.60) && almostEqual(hg, 0.50) && almostEqual(hb, 0.60), "inverse 0.5 got (\(hr), \(hg), \(hb))")
+
+    // 5. Invalid/truncated LUT data safely returns original image.
+    let badCG = try expectNonNil(renderer.renderCGImage(renderer.applyLUT(to: src, rgba32fData: Data([1, 2, 3]), lutSize: 3, intensity: 1.0)), "badCG")
+    let (br, bg, bb) = sampleRGB(badCG)
+    try expect(almostEqual(br, 0.2) && almostEqual(bg, 0.5) && almostEqual(bb, 0.8), "invalid buffer got (\(br), \(bg), \(bb))")
+}
+
+func expectNonNil<T>(_ value: T?, _ label: String) throws -> T {
+    guard let value else { throw TestFailure.failed("unexpected nil value for \(label)") }
+    return value
+}
+
 @main
 struct Runner {
     static func main() async {
@@ -97,6 +184,7 @@ struct Runner {
             ("testDecodeSyncPayloadJSON", { try testDecodeSyncPayloadJSON() }),
             ("testBuildPresetTreeGroupsAndSortsFolders", { try testBuildPresetTreeGroupsAndSortsFolders() }),
             ("testBridgeFailsCleanlyOnInvalidBinary", { try await testBridgeFailsCleanlyOnInvalidBinary() }),
+            ("testLUTRendererIdentityInverseAndIntensity", { try testLUTRendererIdentityInverseAndIntensity() }),
         ]
 
         var passed = 0
