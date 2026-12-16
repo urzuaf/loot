@@ -61,7 +61,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "  ui       Start the local two-panel real-time preview UI")
 	fmt.Fprintln(os.Stderr, "  apply    Apply a preset (.xmp/.cube/name) to a photo or folder")
 	fmt.Fprintln(os.Stderr, "  list     List synced presets with short names for CLI usage")
-	fmt.Fprintln(os.Stderr, "  sync     Sync a folder of .xmp presets into cached .cube files")
+	fmt.Fprintln(os.Stderr, "  sync     Sync a folder of .xmp and .cube presets into cached .cube files")
 	fmt.Fprintln(os.Stderr, "  convert  Convert a single .xmp file into a .cube or .rgba32f LUT")
 	fmt.Fprintln(os.Stderr, "  demo     Generate identity and inverse test .cube files")
 }
@@ -73,7 +73,7 @@ func runUI(args []string) error {
 	}
 
 	fs := flag.NewFlagSet("ui", flag.ExitOnError)
-	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp presets")
+	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp and .cube presets")
 	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
 	addr := fs.String("addr", meta.DefaultUIAddr, "local address to listen on")
 	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
@@ -116,7 +116,7 @@ func runApply(args []string) error {
 	intensity := fs.Float64("intensity", 1.0, "LUT blend intensity in [0.0, 1.0]")
 	quality := fs.Int("quality", 95, "JPEG output quality (1-100)")
 	workers := fs.Int("workers", 0, "number of parallel workers (0 = auto)")
-	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp presets")
+	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp and .cube presets")
 	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
 	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
 	if err := fs.Parse(args); err != nil {
@@ -177,7 +177,7 @@ func runList(args []string) error {
 	}
 
 	fs := flag.NewFlagSet("list", flag.ExitOnError)
-	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp presets")
+	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp and .cube presets")
 	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
 	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
 	if err := fs.Parse(args); err != nil {
@@ -211,7 +211,7 @@ func runSync(args []string) error {
 	}
 
 	fs := flag.NewFlagSet("sync", flag.ExitOnError)
-	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp presets")
+	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp and .cube presets")
 	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
 	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
 	if err := fs.Parse(args); err != nil {

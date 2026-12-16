@@ -122,3 +122,45 @@ func TestResolvePreset_AmbiguousAndNotFound(t *testing.T) {
 		t.Fatalf("expected not found error, got nil")
 	}
 }
+
+func TestResolvePreset_CubeFromLibrary(t *testing.T) {
+	presetsDir := filepath.Join(t.TempDir(), "presets")
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+
+	invCube := lut.ToDotCube(lut.Generate(5, color.Inverse), "Inverse Look")
+	writeTestFile(t, filepath.Join(presetsDir, "film", "inverse.cube"), invCube)
+	writeTestFile(t, filepath.Join(presetsDir, "film", "same.xmp"), sampleXMP("Same XMP", 0.3))
+	writeTestFile(t, filepath.Join(presetsDir, "film", "same.cube"), lut.ToDotCube(lut.NewIdentity(5), "Same Cube"))
+
+	opts := SyncOptions{
+		PresetsDir: presetsDir,
+		CacheDir:   cacheDir,
+		LUTSize:    5,
+	}
+
+	// Resolve .cube by relative path (with/without extension), TITLE, and base name.
+	for _, ref := range []string{"film/inverse.cube", "film/inverse", "Inverse Look", "inverse"} {
+		got, err := ResolvePreset(ref, opts)
+		if err != nil {
+			t.Fatalf("ResolvePreset(%q) failed: %v", ref, err)
+		}
+		if got.Name != "Inverse Look" || got.Cube.GetSize() != 5 {
+			t.Errorf("ResolvePreset(%q) = %+v, want Inverse Look (5^3)", ref, got)
+		}
+	}
+
+	// Extensionless relative path matching both same.xmp and same.cube must fail as ambiguous.
+	_, err := ResolvePreset("film/same", opts)
+	if err == nil {
+		t.Fatalf("expected ambiguity error for 'film/same', got nil")
+	}
+	if !strings.Contains(err.Error(), "film/same.xmp") || !strings.Contains(err.Error(), "film/same.cube") {
+		t.Errorf("ambiguity error should list both .xmp and .cube paths, got: %v", err)
+	}
+
+	// Explicit extension disambiguates cleanly.
+	gotCube, err := ResolvePreset("film/same.cube", opts)
+	if err != nil || gotCube.Name != "Same Cube" {
+		t.Errorf("ResolvePreset('film/same.cube') = %+v, err=%v", gotCube, err)
+	}
+}

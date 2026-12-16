@@ -69,13 +69,23 @@ func ResolvePreset(ref string, opts SyncOptions) (*ResolvedPreset, error) {
 
 	normRef := strings.ToLower(filepath.ToSlash(ref))
 
-	// Exact relative path match (with or without .xmp extension).
+	// Exact relative path match (with extension) is always unambiguous.
+	var relNoExtMatches []Entry
 	for _, e := range res.Entries {
 		relLower := strings.ToLower(e.RelPath)
-		relNoExt := strings.TrimSuffix(relLower, path.Ext(relLower))
-		if normRef == relLower || normRef == relNoExt {
+		if normRef == relLower {
 			return loadResolvedEntry(e)
 		}
+		relNoExt := strings.TrimSuffix(relLower, path.Ext(relLower))
+		if normRef == relNoExt {
+			relNoExtMatches = append(relNoExtMatches, e)
+		}
+	}
+	if len(relNoExtMatches) == 1 {
+		return loadResolvedEntry(relNoExtMatches[0])
+	}
+	if len(relNoExtMatches) > 1 {
+		return nil, ambiguousPresetError(ref, relNoExtMatches)
 	}
 
 	// Case-insensitive match by friendly Name or base filename without extension.
@@ -95,12 +105,16 @@ func ResolvePreset(ref string, opts SyncOptions) (*ResolvedPreset, error) {
 	case 1:
 		return loadResolvedEntry(matches[0])
 	default:
-		paths := make([]string, len(matches))
-		for i, m := range matches {
-			paths[i] = m.RelPath
-		}
-		return nil, fmt.Errorf("ambiguous preset %q: matches %s", ref, strings.Join(paths, ", "))
+		return nil, ambiguousPresetError(ref, matches)
 	}
+}
+
+func ambiguousPresetError(ref string, matches []Entry) error {
+	paths := make([]string, len(matches))
+	for i, m := range matches {
+		paths[i] = m.RelPath
+	}
+	return fmt.Errorf("ambiguous preset %q: matches %s", ref, strings.Join(paths, ", "))
 }
 
 func loadResolvedEntry(e Entry) (*ResolvedPreset, error) {
