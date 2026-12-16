@@ -16,6 +16,14 @@ final class LibraryViewModel: ObservableObject {
     @Published var selection: SidebarSelection? = .original {
         didSet { renderCurrentSelection() }
     }
+    @Published var intensity: Double = 1.0 {
+        didSet { renderCurrentSelection() }
+    }
+    @Published var isHoldingBefore: Bool = false
+    @Published var isSideBySide: Bool = false
+    @Published var zoomScale: CGFloat = 1.0
+
+    @Published var originalPreviewImage: NSImage?
     @Published var renderedImage: NSImage?
     @Published var photoName: String?
     @Published var photoResolution: String?
@@ -46,6 +54,38 @@ final class LibraryViewModel: ObservableObject {
 
     var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var hasActivePreset: Bool {
+        if case .preset = selection { return true }
+        return false
+    }
+
+    var activePresetName: String {
+        if case .preset(let entry) = selection { return entry.name }
+        return "Original"
+    }
+
+    func stepSelection(delta: Int) {
+        let ordered: [SidebarSelection] = [.original] + flattenPresetTree(filteredTree).map { .preset($0) }
+        guard !ordered.isEmpty else { return }
+        let currentIndex = selection.flatMap { ordered.firstIndex(of: $0) } ?? 0
+        let nextIndex = max(0, min(ordered.count - 1, currentIndex + delta))
+        if nextIndex != currentIndex {
+            selection = ordered[nextIndex]
+        }
+    }
+
+    func zoomIn() {
+        zoomScale = min(4.0, zoomScale * 1.25)
+    }
+
+    func zoomOut() {
+        zoomScale = max(1.0, zoomScale / 1.25)
+    }
+
+    func resetZoom() {
+        zoomScale = 1.0
     }
 
     func sync() async {
@@ -123,7 +163,10 @@ final class LibraryViewModel: ObservableObject {
             let extent = fullImage.extent.integral
             photoName = url.lastPathComponent
             photoResolution = "\(Int(extent.width)) × \(Int(extent.height))"
-            previewSourceImage = renderer.downscale(fullImage, maxDimension: Self.maxPreviewDimension)
+            let scaled = renderer.downscale(fullImage, maxDimension: Self.maxPreviewDimension)
+            previewSourceImage = scaled
+            originalPreviewImage = renderer.renderNSImage(scaled)
+            zoomScale = 1.0
             errorMessage = nil
             renderCurrentSelection()
             statusText = "Loaded \(url.lastPathComponent)"
@@ -147,16 +190,16 @@ final class LibraryViewModel: ObservableObject {
                     to: previewSourceImage,
                     rgba32fData: lutData,
                     lutSize: entry.lutSize,
-                    intensity: 1.0
+                    intensity: intensity
                 )
                 renderedImage = renderer.renderNSImage(graded)
                 statusText = entry.name
             } catch {
                 errorMessage = error.localizedDescription
-                renderedImage = renderer.renderNSImage(previewSourceImage)
+                renderedImage = originalPreviewImage
             }
         default:
-            renderedImage = renderer.renderNSImage(previewSourceImage)
+            renderedImage = originalPreviewImage
             if let photoName {
                 statusText = "\(photoName) · Original"
             }
@@ -222,45 +265,91 @@ struct FolderDisclosureView: View {
     }
 }
 
+struct CanvasImageCard: View {
+    let image: NSImage
+    let label: String?
+    let zoomScale: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .scaleEffect(zoomScale)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.42), radius: 22, y: 10)
+
+            if let label {
+                Text(label)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+                    )
+                    .padding(12)
+            }
+        }
+    }
+}
+
 struct ContentView: View {
     @StateObject private var model = LibraryViewModel()
     @State private var isDropTargeted = false
+    @State private var keyMonitor = KeyMonitor()
 
     var body: some View {
         let tree = model.filteredTree
 
         NavigationSplitView {
-            List(selection: $model.selection) {
-                Section {
-                    Label("Original", systemImage: "photo")
-                        .tag(SidebarSelection.original)
-                }
+            ScrollViewReader { proxy in
+                List(selection: $model.selection) {
+                    Section {
+                        Label("Original", systemImage: "photo")
+                            .tag(SidebarSelection.original)
+                            .id(SidebarSelection.original)
+                    }
 
-                if !tree.presets.isEmpty {
-                    Section("Presets") {
-                        ForEach(tree.presets) { entry in
-                            PresetRowView(entry: entry)
-                                .tag(SidebarSelection.preset(entry))
+                    if !tree.presets.isEmpty {
+                        Section("Presets") {
+                            ForEach(tree.presets) { entry in
+                                PresetRowView(entry: entry)
+                                    .tag(SidebarSelection.preset(entry))
+                                    .id(SidebarSelection.preset(entry))
+                            }
                         }
                     }
-                }
 
-                if !tree.subfolders.isEmpty {
-                    Section("Folders") {
-                        ForEach(tree.subfolders) { folder in
-                            FolderDisclosureView(folder: folder, forceExpand: model.isSearching)
+                    if !tree.subfolders.isEmpty {
+                        Section("Folders") {
+                            ForEach(tree.subfolders) { folder in
+                                FolderDisclosureView(folder: folder, forceExpand: model.isSearching)
+                            }
                         }
                     }
-                }
 
-                if tree.totalPresetCount == 0 && !model.isSyncing {
-                    Text(model.isSearching ? "No matching presets" : "No presets in folder")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if tree.totalPresetCount == 0 && !model.isSyncing {
+                        Text(model.isSearching ? "No matching presets" : "No presets in folder")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .listStyle(.sidebar)
+                .searchable(text: $model.searchText, placement: .sidebar, prompt: "Filter presets")
+                .onChange(of: model.selection) { _, newSelection in
+                    if let newSelection {
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            proxy.scrollTo(newSelection, anchor: .center)
+                        }
+                    }
                 }
             }
-            .listStyle(.sidebar)
-            .searchable(text: $model.searchText, placement: .sidebar, prompt: "Filter presets")
             .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 6) {
@@ -283,19 +372,36 @@ struct ContentView: View {
                 VisualEffectView(material: .underWindowBackground, blendingMode: .behindWindow)
                     .ignoresSafeArea()
 
-                if let image = model.renderedImage {
-                    Image(nsImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                if let graded = model.renderedImage, let original = model.originalPreviewImage {
+                    if model.isSideBySide {
+                        HStack(spacing: 16) {
+                            CanvasImageCard(
+                                image: original,
+                                label: "Original",
+                                zoomScale: model.zoomScale
+                            )
+                            CanvasImageCard(
+                                image: graded,
+                                label: model.hasActivePreset
+                                    ? "\(model.activePresetName) · \(Int(round(model.intensity * 100)))%"
+                                    : "Original",
+                                zoomScale: model.zoomScale
+                            )
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.top, 18)
+                        .padding(.bottom, 64)
+                    } else {
+                        let displayed = (model.isHoldingBefore && model.hasActivePreset) ? original : graded
+                        CanvasImageCard(
+                            image: displayed,
+                            label: nil,
+                            zoomScale: model.zoomScale
                         )
-                        .shadow(color: .black.opacity(0.42), radius: 24, y: 10)
                         .padding(.horizontal, 28)
                         .padding(.top, 18)
-                        .padding(.bottom, 58)
+                        .padding(.bottom, 64)
+                    }
                 } else if let err = model.errorMessage {
                     ContentUnavailableView(
                         "Unable to Load",
@@ -309,7 +415,7 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                         Text("Drop a photo here or press ⌘O")
                             .font(.title3.weight(.medium))
-                        Text("JPEG, PNG, HEIC, TIFF · Real-time Metal GPU preview")
+                        Text("↑/↓ switch presets · hold Space for Original · ⌘\\ Side-by-Side")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -321,6 +427,25 @@ struct ContentView: View {
                     )
                 }
 
+                // Floating top "Original" badge while holding Space in single view.
+                if model.isHoldingBefore && !model.isSideBySide && model.hasActivePreset && model.originalPreviewImage != nil {
+                    VStack {
+                        Text("Original")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
+                            )
+                            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+                            .padding(.top, 16)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                }
+
                 if isDropTargeted {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
@@ -328,22 +453,47 @@ struct ContentView: View {
                         .allowsHitTesting(false)
                 }
 
-                // Floating translucent info pill at the bottom of the canvas.
+                // Floating translucent bottom pill with photo info + interactive intensity slider.
                 if let name = model.photoName, let res = model.photoResolution {
                     VStack {
                         Spacer()
                         HStack(spacing: 10) {
                             Text(name)
                                 .fontWeight(.medium)
+                                .lineLimit(1)
                             Text("·")
                                 .foregroundStyle(.tertiary)
                             Text(res)
                                 .foregroundStyle(.secondary)
+
+                            if model.zoomScale > 1.01 {
+                                Text("·")
+                                    .foregroundStyle(.tertiary)
+                                Text("\(Int(round(model.zoomScale * 100)))%")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .onTapGesture(count: 2) { model.resetZoom() }
+                            }
+
                             Divider()
                                 .frame(height: 12)
+
                             if case .preset(let entry) = model.selection {
-                                Label("\(entry.name) (\(entry.lutSize)³)", systemImage: "sparkles")
-                                    .foregroundStyle(.primary)
+                                Label(entry.name, systemImage: "sparkles")
+                                    .lineLimit(1)
+
+                                Slider(value: $model.intensity, in: 0...1)
+                                    .controlSize(.small)
+                                    .frame(width: 100)
+
+                                Text("\(Int(round(model.intensity * 100)))%")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 34, alignment: .trailing)
+                                    .help("Double-click to reset to 100%")
+                                    .onTapGesture(count: 2) {
+                                        model.intensity = 1.0
+                                    }
                             } else {
                                 Text("Original")
                                     .foregroundStyle(.secondary)
@@ -357,10 +507,9 @@ struct ContentView: View {
                             Capsule()
                                 .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
                         )
-                        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                        .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
                         .padding(.bottom, 16)
                     }
-                    .allowsHitTesting(false)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -376,6 +525,19 @@ struct ContentView: View {
                     Label("Open Photo", systemImage: "photo.badge.plus")
                 }
                 .keyboardShortcut("o", modifiers: .command)
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        model.isSideBySide.toggle()
+                    }
+                } label: {
+                    Label(
+                        "Compare Side by Side",
+                        systemImage: model.isSideBySide ? "rectangle.split.2x1.fill" : "rectangle.split.2x1"
+                    )
+                }
+                .keyboardShortcut("\\", modifiers: .command)
+                .help("Compare Original vs. Preset (⌘\\)")
 
                 Menu {
                     Button {
@@ -411,6 +573,24 @@ struct ContentView: View {
                 .disabled(model.isSyncing)
                 .keyboardShortcut("r", modifiers: .command)
             }
+        }
+        .background(
+            Group {
+                Button("") { model.zoomIn() }.keyboardShortcut("=", modifiers: .command)
+                Button("") { model.zoomOut() }.keyboardShortcut("-", modifiers: .command)
+                Button("") { model.resetZoom() }.keyboardShortcut("0", modifiers: .command)
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+        )
+        .onAppear {
+            keyMonitor.start(
+                onStep: { delta in model.stepSelection(delta: delta) },
+                onSpaceChanged: { holding in model.isHoldingBefore = holding }
+            )
+        }
+        .onDisappear {
+            keyMonitor.stop()
         }
         .task {
             await model.sync()
