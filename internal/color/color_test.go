@@ -290,3 +290,34 @@ func TestApplyAbsoluteWhiteBalance(t *testing.T) {
 		t.Errorf("3500K should cool image (B > R), got %+v", cool)
 	}
 }
+
+func TestApplyToneRecovery_BlacksPointShift(t *testing.T) {
+	// Positive Blacks should lift even pure black (0, 0, 0) slightly.
+	liftedBlack := ApplyToneRecovery(RGB{0, 0, 0}, 0, 0, 0, 80)
+	if liftedBlack.R <= 0.005 {
+		t.Errorf("Blacks=+80 should lift pure black above 0.005, got %+v", liftedBlack)
+	}
+
+	// Negative Blacks should crush deep darks toward 0.
+	deepDark := RGB{R: 0.02, G: 0.02, B: 0.02}
+	crushed := ApplyToneRecovery(deepDark, 0, 0, 0, -80)
+	if crushed.R >= 0.005 {
+		t.Errorf("Blacks=-80 should crush deep dark 0.02 below 0.005, got %+v", crushed)
+	}
+}
+
+func TestApplyVibrance_ProtectsSkinTones(t *testing.T) {
+	// Construct a muted skin-tone orange (H~28) and a muted blue (H~210) with equal saturation.
+	skin := SRGBToLinear(HSLToRGB(HSL{H: 28, S: 0.35, L: 0.55}))
+	blue := SRGBToLinear(HSLToRGB(HSL{H: 210, S: 0.35, L: 0.55}))
+
+	skinOut := ApplyVibrance(skin, 80)
+	blueOut := ApplyVibrance(blue, 80)
+
+	skinBoost := RGBToHSL(LinearToSRGB(Clamp01(skinOut))).S - RGBToHSL(LinearToSRGB(skin)).S
+	blueBoost := RGBToHSL(LinearToSRGB(Clamp01(blueOut))).S - RGBToHSL(LinearToSRGB(blue)).S
+
+	if blueBoost <= skinBoost*1.3 {
+		t.Errorf("Vibrance should boost blue (%.4f) noticeably more than skin tones (%.4f)", blueBoost, skinBoost)
+	}
+}
