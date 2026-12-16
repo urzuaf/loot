@@ -210,3 +210,54 @@ func ApplyHSLLuminance(c RGB, lum preset.HSLChannels) RGB {
 	hsl.L = clamp01(float32(l))
 	return HSLToRGB(hsl)
 }
+
+// ApplyHSL applies 8-band Hue, Saturation, and Luminance adjustments in a single
+// RGB -> HSL -> RGB pass, sampling all three bands from the pixel's original hue H0
+// (matching Lightroom behavior and avoiding hue-shift cross-talk).
+func ApplyHSL(c RGB, cfg preset.HSL) RGB {
+	if cfg.Hue.IsZero() && cfg.Saturation.IsZero() && cfg.Luminance.IsZero() {
+		return c
+	}
+
+	hsl := RGBToHSL(c)
+	if hsl.S < 1e-5 {
+		return c
+	}
+
+	origH := float64(hsl.H)
+	origS := float64(hsl.S)
+	h := origH
+	s := origS
+	l := float64(hsl.L)
+
+	if !cfg.Hue.IsZero() {
+		const maxHueShiftDeg = 30.0
+		shift := (sampleHSLBands(origH, cfg.Hue) / 100.0) * maxHueShiftDeg
+		h = wrapHue(h + shift)
+	}
+
+	if !cfg.Saturation.IsZero() {
+		factor := 1.0 + sampleHSLBands(origH, cfg.Saturation)/100.0
+		if factor < 0 {
+			factor = 0
+		}
+		s = math.Min(1.0, math.Max(0.0, s*factor))
+	}
+
+	if !cfg.Luminance.IsZero() {
+		const strength = 0.45
+		amount := (sampleHSLBands(origH, cfg.Luminance) / 100.0) * strength * origS
+		if amount > 0 {
+			l = l + (1.0-l)*amount
+		} else {
+			l = l * (1.0 + amount)
+		}
+		l = math.Min(1.0, math.Max(0.0, l))
+	}
+
+	return HSLToRGB(HSL{
+		H: float32(h),
+		S: float32(s),
+		L: float32(l),
+	})
+}

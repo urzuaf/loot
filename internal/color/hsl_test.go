@@ -108,3 +108,23 @@ func TestApplyHSLLuminance(t *testing.T) {
 		t.Errorf("ApplyHSLLuminance(gray) = %+v, want unchanged", got)
 	}
 }
+
+func TestApplyHSL_UsesOriginalHueForSatAndLum(t *testing.T) {
+	// Pure orange (H=30): rotating Orange Hue by +100 shifts it to Yellow (H=60).
+	// Setting Yellow Saturation = -100 while Orange Saturation = 0 must NOT desaturate
+	// this originally-orange pixel when evaluated in a single pass on original hue H0.
+	orange := HSLToRGB(HSL{H: 30, S: 0.8, L: 0.5})
+	hslCfg := preset.HSL{
+		Hue:        preset.HSLChannels{Orange: 100},
+		Saturation: preset.HSLChannels{Yellow: -100},
+	}
+
+	got := ApplyHSL(orange, hslCfg)
+	gotHSL := RGBToHSL(got)
+	if !almostEqual(gotHSL.H, 60, 1.0) {
+		t.Errorf("expected orange shifted to ~60 deg yellow, got H=%.2f", gotHSL.H)
+	}
+	if gotHSL.S < 0.7 {
+		t.Errorf("saturation should use original hue (Orange=0), not shifted hue (Yellow=-100); got S=%.3f", gotHSL.S)
+	}
+}
