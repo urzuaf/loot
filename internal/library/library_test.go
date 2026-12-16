@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"hpa/internal/color"
+	"hpa/internal/lut"
 )
 
 func sampleXMP(name string, exposure float32) string {
@@ -161,5 +164,76 @@ func TestSync_InvalidXMPDoesNotAbortOtherPresets(t *testing.T) {
 	}
 	if res.Generated != 1 || len(res.Entries) != 1 || len(res.Errors) != 1 {
 		t.Fatalf("Sync = %+v, want Generated=1 Entries=1 Errors=1", res)
+	}
+}
+
+func TestSync_CubeInputAndMixedLibrary(t *testing.T) {
+	presetsDir := filepath.Join(t.TempDir(), "presets")
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+
+	writeTestFile(t, filepath.Join(presetsDir, "warm.xmp"), sampleXMP("Warm XMP", 0.4))
+	writeTestFile(t, filepath.Join(presetsDir, "film", "inverse.cube"), lut.ToDotCube(lut.Generate(3, color.Inverse), "Inverse Look"))
+	writeTestFile(t, filepath.Join(presetsDir, "plain.cube"), "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n")
+	writeTestFile(t, filepath.Join(presetsDir, "broken.cube"), "LUT_3D_SIZE 2\n0 0 0\n")
+
+	res, err := Sync(SyncOptions{
+		PresetsDir:    presetsDir,
+		CacheDir:      cacheDir,
+		LUTSize:       5,
+		EngineVersion: "0.1.0",
+	})
+	if err != nil {
+		t.Fatalf("Sync failed: %v", err)
+	}
+	if res.Generated != 3 || len(res.Entries) != 3 || len(res.Errors) != 1 {
+		t.Fatalf("Sync = %+v, want Generated=3 Entries=3 Errors=1", res)
+	}
+
+	// Sorted alphabetically: Inverse Look (cube), plain (cube fallback), Warm XMP (xmp).
+	if res.Entries[0].Name != "Inverse Look" || res.Entries[0].Format != "cube" {
+		t.Errorf("entry[0] = %+v, want Inverse Look (cube)", res.Entries[0])
+	}
+	if res.Entries[1].Name != "plain" || res.Entries[1].Format != "cube" {
+		t.Errorf("entry[1] = %+v, want plain (cube)", res.Entries[1])
+	}
+	if res.Entries[2].Name != "Warm XMP" || res.Entries[2].Format != "xmp" {
+		t.Errorf("entry[2] = %+v, want Warm XMP (xmp)", res.Entries[2])
+	}
+	for _, e := range res.Entries {
+		if e.SourcePath == "" || !fileExists(e.CubePath) {
+			t.Errorf("entry missing paths: %+v", e)
+		}
+	}
+}
+
+func TestSync_EngineBumpDoesNotInvalidateCubeInput(t *testing.T) {
+	presetsDir := filepath.Join(t.TempDir(), "presets")
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+
+	writeTestFile(t, filepath.Join(presetsDir, "a.xmp"), sampleXMP("Preset A", 0.3))
+	writeTestFile(t, filepath.Join(presetsDir, "inv.cube"), lut.ToDotCube(lut.Generate(3, color.Inverse), "Inverse"))
+
+	opts := SyncOptions{
+		PresetsDir:    presetsDir,
+		CacheDir:      cacheDir,
+		LUTSize:       5,
+		EngineVersion: "0.1.0",
+	}
+	res1, err := Sync(opts)
+	if err != nil {
+		t.Fatalf("initial Sync failed: %v", err)
+	}
+	if res1.Generated != 2 || res1.Cached != 0 {
+		t.Fatalf("initial Sync = %+v, want Generated=2 Cached=0", res1)
+	}
+
+	// Engine bump should regenerate only the .xmp while keeping the .cube cached.
+	opts.EngineVersion = "0.2.0"
+	res2, err := Sync(opts)
+	if err != nil {
+		t.Fatalf("engine bump Sync failed: %v", err)
+	}
+	if res2.Generated != 1 || res2.Cached != 1 {
+		t.Fatalf("engine bump Sync = %+v, want Generated=1 Cached=1", res2)
 	}
 }

@@ -39,11 +39,12 @@ type SyncOptions struct {
 
 // Entry represents a single synchronized preset ready for CLI or UI consumption.
 type Entry struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	RelPath  string `json:"rel_path"`
-	XMPPath  string `json:"xmp_path"`
-	CubePath string `json:"cube_path"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Format     string `json:"format"`
+	RelPath    string `json:"rel_path"`
+	SourcePath string `json:"source_path"`
+	CubePath   string `json:"cube_path"`
 }
 
 // FileError records a non-fatal error encountered while processing a specific preset.
@@ -69,14 +70,15 @@ type cacheIndex struct {
 
 type cacheEntry struct {
 	Name     string `json:"name"`
+	Format   string `json:"format"`
 	ModTime  int64  `json:"mod_time"`
 	Size     int64  `json:"size"`
 	SHA256   string `json:"sha256"`
 	CubeFile string `json:"cube_file"`
 }
 
-// Sync scans opts.PresetsDir for .xmp files and ensures up-to-date .cube files
-// exist in opts.CacheDir, using index.json to skip unchanged presets.
+// Sync scans opts.PresetsDir for .xmp and .cube files and ensures up-to-date .cube
+// files exist in opts.CacheDir, using index.json to skip unchanged presets.
 func Sync(opts SyncOptions) (*SyncResult, error) {
 	if opts.PresetsDir == "" || opts.CacheDir == "" {
 		return nil, fmt.Errorf("presets and cache directories must be set")
@@ -111,7 +113,18 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.EqualFold(filepath.Ext(d.Name()), ".xmp") {
+		if d.IsDir() {
+			return nil
+		}
+
+		ext := strings.ToLower(filepath.Ext(d.Name()))
+		var format string
+		switch ext {
+		case ".xmp":
+			format = "xmp"
+		case ".cube":
+			format = "cube"
+		default:
 			return nil
 		}
 
@@ -130,12 +143,18 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 
 		modTime := info.ModTime().UnixNano()
 		size := info.Size()
+		// Engine or LUT size changes only invalidate .xmp presets; direct .cube files
+		// only depend on their own bytes on disk.
+		invalidated := format == "xmp" && engineChanged
 
-		// Fast path: engine, mod_time, size match and the cached .cube still exists.
-		if !engineChanged {
+		// Fast path: mod_time and size match and the cached .cube still exists.
+		if !invalidated {
 			if prev, ok := oldIdx.Files[rel]; ok && prev.ModTime == modTime && prev.Size == size {
 				cubePath := filepath.Join(opts.CacheDir, prev.CubeFile)
 				if fileExists(cubePath) {
+					if prev.Format == "" {
+						prev.Format = format
+					}
 					newIdx.Files[rel] = prev
 					activeCubes[prev.CubeFile] = true
 					res.Cached++
@@ -154,10 +173,13 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 		sum := sha256Hex(data)
 
 		// Content-hash fast path: file was touched/copied with identical bytes.
-		if !engineChanged {
+		if !invalidated {
 			if prev, ok := oldIdx.Files[rel]; ok && prev.SHA256 == sum {
 				cubePath := filepath.Join(opts.CacheDir, prev.CubeFile)
 				if fileExists(cubePath) {
+					if prev.Format == "" {
+						prev.Format = format
+					}
 					prev.ModTime = modTime
 					prev.Size = size
 					newIdx.Files[rel] = prev
@@ -169,14 +191,29 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 			}
 		}
 
-		// Cache miss: parse .xmp and generate .cube.
-		p, err := preset.ParseXMP(strings.NewReader(string(data)))
-		if err != nil {
-			res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
-			return nil
+		// Cache miss: parse source file and write normalized .cube to cache.
+		var (
+			name string
+			c    *lut.Cube
+		)
+		if format == "cube" {
+			var title string
+			c, title, err = lut.ParseDotCubeWithTitle(strings.NewReader(string(data)))
+			if err != nil {
+				res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
+				return nil
+			}
+			name = title
+		} else {
+			p, parseErr := preset.ParseXMP(strings.NewReader(string(data)))
+			if parseErr != nil {
+				res.Errors = append(res.Errors, FileError{RelPath: rel, Err: parseErr})
+				return nil
+			}
+			name = p.Name
+			c = lut.Generate(opts.LUTSize, color.BuildPipeline(p))
 		}
 
-		name := p.Name
 		if name == "" {
 			name = strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
 		}
@@ -184,7 +221,6 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 		cubeFile := cubeFilename(rel, sum)
 		cubePath := filepath.Join(opts.CacheDir, cubeFile)
 
-		c := lut.Generate(opts.LUTSize, color.BuildPipeline(p))
 		content := lut.ToDotCube(c, name)
 		if err := os.WriteFile(cubePath, []byte(content), 0o644); err != nil {
 			res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
@@ -193,6 +229,7 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 
 		entry := cacheEntry{
 			Name:     name,
+			Format:   format,
 			ModTime:  modTime,
 			Size:     size,
 			SHA256:   sum,
@@ -234,13 +271,14 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 	return res, nil
 }
 
-func buildEntry(rel, xmpPath, cubePath string, c cacheEntry) Entry {
+func buildEntry(rel, sourcePath, cubePath string, c cacheEntry) Entry {
 	return Entry{
-		ID:       strings.TrimSuffix(c.CubeFile, ".cube"),
-		Name:     c.Name,
-		RelPath:  rel,
-		XMPPath:  xmpPath,
-		CubePath: cubePath,
+		ID:         strings.TrimSuffix(c.CubeFile, ".cube"),
+		Name:       c.Name,
+		Format:     c.Format,
+		RelPath:    rel,
+		SourcePath: sourcePath,
+		CubePath:   cubePath,
 	}
 }
 
