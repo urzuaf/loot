@@ -10,6 +10,8 @@
 *.exe
 *.test
 *.out
+macos/.build/
+macos/.swiftpm/
 
 # Local test data, personal docs & third-party presets (never commit copyrighted presets)
 TestData/
@@ -20,4 +22,5 @@ CONTEXT.md
 GLOSARIO.md
 ROADMAP.md
 FASE7_CHECKLIST.md
+UI_ROADMAP.md
 sdd/
