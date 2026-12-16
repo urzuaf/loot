@@ -39,12 +39,14 @@ type SyncOptions struct {
 
 // Entry represents a single synchronized preset ready for CLI or UI consumption.
 type Entry struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Format     string `json:"format"`
-	RelPath    string `json:"rel_path"`
-	SourcePath string `json:"source_path"`
-	CubePath   string `json:"cube_path"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Format      string `json:"format"`
+	RelPath     string `json:"rel_path"`
+	SourcePath  string `json:"source_path"`
+	CubePath    string `json:"cube_path"`
+	RGBA32FPath string `json:"rgba32f_path"`
+	LUTSize     int    `json:"lut_size"`
 }
 
 // FileError records a non-fatal error encountered while processing a specific preset.
@@ -69,12 +71,14 @@ type cacheIndex struct {
 }
 
 type cacheEntry struct {
-	Name     string `json:"name"`
-	Format   string `json:"format"`
-	ModTime  int64  `json:"mod_time"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
-	CubeFile string `json:"cube_file"`
+	Name        string `json:"name"`
+	Format      string `json:"format"`
+	ModTime     int64  `json:"mod_time"`
+	Size        int64  `json:"size"`
+	SHA256      string `json:"sha256"`
+	CubeFile    string `json:"cube_file"`
+	RGBA32FFile string `json:"rgba32f_file"`
+	LUTSize     int    `json:"lut_size"`
 }
 
 // Sync scans opts.PresetsDir for .xmp and .cube files and ensures up-to-date .cube
@@ -108,6 +112,7 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 
 	res := &SyncResult{}
 	activeCubes := make(map[string]bool)
+	activeRGBA := make(map[string]bool)
 
 	walkErr := filepath.WalkDir(opts.PresetsDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -147,18 +152,20 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 		// only depend on their own bytes on disk.
 		invalidated := format == "xmp" && engineChanged
 
-		// Fast path: mod_time and size match and the cached .cube still exists.
+		// Fast path: mod_time and size match and both cached LUT files still exist.
 		if !invalidated {
-			if prev, ok := oldIdx.Files[rel]; ok && prev.ModTime == modTime && prev.Size == size {
+			if prev, ok := oldIdx.Files[rel]; ok && prev.ModTime == modTime && prev.Size == size && prev.LUTSize >= 2 && prev.RGBA32FFile != "" {
 				cubePath := filepath.Join(opts.CacheDir, prev.CubeFile)
-				if fileExists(cubePath) {
+				rgbaPath := filepath.Join(opts.CacheDir, prev.RGBA32FFile)
+				if fileExists(cubePath) && fileExists(rgbaPath) {
 					if prev.Format == "" {
 						prev.Format = format
 					}
 					newIdx.Files[rel] = prev
 					activeCubes[prev.CubeFile] = true
+					activeRGBA[prev.RGBA32FFile] = true
 					res.Cached++
-					res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, prev))
+					res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, rgbaPath, prev))
 					return nil
 				}
 			}
@@ -174,9 +181,10 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 
 		// Content-hash fast path: file was touched/copied with identical bytes.
 		if !invalidated {
-			if prev, ok := oldIdx.Files[rel]; ok && prev.SHA256 == sum {
+			if prev, ok := oldIdx.Files[rel]; ok && prev.SHA256 == sum && prev.LUTSize >= 2 && prev.RGBA32FFile != "" {
 				cubePath := filepath.Join(opts.CacheDir, prev.CubeFile)
-				if fileExists(cubePath) {
+				rgbaPath := filepath.Join(opts.CacheDir, prev.RGBA32FFile)
+				if fileExists(cubePath) && fileExists(rgbaPath) {
 					if prev.Format == "" {
 						prev.Format = format
 					}
@@ -184,14 +192,15 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 					prev.Size = size
 					newIdx.Files[rel] = prev
 					activeCubes[prev.CubeFile] = true
+					activeRGBA[prev.RGBA32FFile] = true
 					res.Cached++
-					res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, prev))
+					res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, rgbaPath, prev))
 					return nil
 				}
 			}
 		}
 
-		// Cache miss: parse source file and write normalized .cube to cache.
+		// Cache miss: parse source file and write normalized .cube and .rgba32f to cache.
 		var (
 			name string
 			c    *lut.Cube
@@ -218,8 +227,11 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 			name = strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
 		}
 
-		cubeFile := cubeFilename(rel, sum)
+		id := cacheID(rel, sum)
+		cubeFile := id + ".cube"
+		rgbaFile := id + ".rgba32f"
 		cubePath := filepath.Join(opts.CacheDir, cubeFile)
+		rgbaPath := filepath.Join(opts.CacheDir, rgbaFile)
 
 		content := lut.ToDotCube(c, name)
 		if err := os.WriteFile(cubePath, []byte(content), 0o644); err != nil {
@@ -227,31 +239,47 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 			return nil
 		}
 
+		rawRGBA, err := lut.ToRGBA32F(c)
+		if err != nil {
+			res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
+			return nil
+		}
+		if err := os.WriteFile(rgbaPath, rawRGBA, 0o644); err != nil {
+			res.Errors = append(res.Errors, FileError{RelPath: rel, Err: err})
+			return nil
+		}
+
 		entry := cacheEntry{
-			Name:     name,
-			Format:   format,
-			ModTime:  modTime,
-			Size:     size,
-			SHA256:   sum,
-			CubeFile: cubeFile,
+			Name:        name,
+			Format:      format,
+			ModTime:     modTime,
+			Size:        size,
+			SHA256:      sum,
+			CubeFile:    cubeFile,
+			RGBA32FFile: rgbaFile,
+			LUTSize:     c.GetSize(),
 		}
 		newIdx.Files[rel] = entry
 		activeCubes[cubeFile] = true
+		activeRGBA[rgbaFile] = true
 		res.Generated++
-		res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, entry))
+		res.Entries = append(res.Entries, buildEntry(rel, path, cubePath, rgbaPath, entry))
 		return nil
 	})
 	if walkErr != nil {
 		return nil, fmt.Errorf("scanning presets directory %s: %w", opts.PresetsDir, walkErr)
 	}
 
-	// Clean up obsolete .cube files from deleted or updated presets.
+	// Clean up obsolete .cube and .rgba32f files from deleted or updated presets.
 	for rel, prev := range oldIdx.Files {
 		if _, stillPresent := newIdx.Files[rel]; !stillPresent {
 			res.Removed++
 		}
 		if prev.CubeFile != "" && !activeCubes[prev.CubeFile] {
 			_ = os.Remove(filepath.Join(opts.CacheDir, prev.CubeFile))
+		}
+		if prev.RGBA32FFile != "" && !activeRGBA[prev.RGBA32FFile] {
+			_ = os.Remove(filepath.Join(opts.CacheDir, prev.RGBA32FFile))
 		}
 	}
 
@@ -271,14 +299,16 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 	return res, nil
 }
 
-func buildEntry(rel, sourcePath, cubePath string, c cacheEntry) Entry {
+func buildEntry(rel, sourcePath, cubePath, rgbaPath string, c cacheEntry) Entry {
 	return Entry{
-		ID:         strings.TrimSuffix(c.CubeFile, ".cube"),
-		Name:       c.Name,
-		Format:     c.Format,
-		RelPath:    rel,
-		SourcePath: sourcePath,
-		CubePath:   cubePath,
+		ID:          strings.TrimSuffix(c.CubeFile, ".cube"),
+		Name:        c.Name,
+		Format:      c.Format,
+		RelPath:     rel,
+		SourcePath:  sourcePath,
+		CubePath:    cubePath,
+		RGBA32FPath: rgbaPath,
+		LUTSize:     c.LUTSize,
 	}
 }
 
@@ -287,9 +317,9 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func cubeFilename(relPath, contentHash string) string {
+func cacheID(relPath, contentHash string) string {
 	h := sha256.Sum256([]byte(relPath + "\x00" + contentHash))
-	return hex.EncodeToString(h[:8]) + ".cube"
+	return hex.EncodeToString(h[:8])
 }
 
 func fileExists(path string) bool {

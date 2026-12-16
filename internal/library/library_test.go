@@ -237,3 +237,65 @@ func TestSync_EngineBumpDoesNotInvalidateCubeInput(t *testing.T) {
 		t.Fatalf("engine bump Sync = %+v, want Generated=1 Cached=1", res2)
 	}
 }
+
+func TestSync_GeneratesAndCleansRGBA32FCache(t *testing.T) {
+	presetsDir := filepath.Join(t.TempDir(), "presets")
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+
+	xmpPath := filepath.Join(presetsDir, "warm.xmp")
+	cubeInPath := filepath.Join(presetsDir, "inv.cube")
+	writeTestFile(t, xmpPath, sampleXMP("Warm XMP", 0.5))
+	writeTestFile(t, cubeInPath, lut.ToDotCube(lut.Generate(3, color.Inverse), "Inverse 3"))
+
+	opts := SyncOptions{
+		PresetsDir:    presetsDir,
+		CacheDir:      cacheDir,
+		LUTSize:       5,
+		EngineVersion: "0.1.0",
+	}
+
+	res, err := Sync(opts)
+	if err != nil {
+		t.Fatalf("Sync failed: %v", err)
+	}
+	if len(res.Entries) != 2 {
+		t.Fatalf("len(Entries) = %d, want 2", len(res.Entries))
+	}
+
+	// Entries sorted: Inverse 3 (3^3), Warm XMP (5^3).
+	eCube, eXMP := res.Entries[0], res.Entries[1]
+	if eCube.LUTSize != 3 || !fileExists(eCube.RGBA32FPath) {
+		t.Fatalf("unexpected cube entry: %+v", eCube)
+	}
+	if eXMP.LUTSize != 5 || !fileExists(eXMP.RGBA32FPath) {
+		t.Fatalf("unexpected xmp entry: %+v", eXMP)
+	}
+	loaded, err := lut.LoadRGBA32F(eXMP.RGBA32FPath)
+	if err != nil || loaded.GetSize() != 5 {
+		t.Fatalf("LoadRGBA32F(%s) = %v, err=%v", eXMP.RGBA32FPath, loaded, err)
+	}
+
+	// Deleting only the .rgba32f file must trigger regeneration for that preset.
+	if err := os.Remove(eXMP.RGBA32FPath); err != nil {
+		t.Fatalf("remove rgba32f: %v", err)
+	}
+	res2, err := Sync(opts)
+	if err != nil {
+		t.Fatalf("second Sync failed: %v", err)
+	}
+	if res2.Generated != 1 || res2.Cached != 1 {
+		t.Fatalf("missing rgba32f Sync = %+v, want Generated=1 Cached=1", res2)
+	}
+
+	// Deleting the source .xmp must clean up its orphan .rgba32f as well.
+	oldRGBA := res2.Entries[1].RGBA32FPath
+	if err := os.Remove(xmpPath); err != nil {
+		t.Fatalf("remove xmp: %v", err)
+	}
+	if _, err := Sync(opts); err != nil {
+		t.Fatalf("cleanup Sync failed: %v", err)
+	}
+	if fileExists(oldRGBA) {
+		t.Errorf("expected orphan %s to be deleted", oldRGBA)
+	}
+}
