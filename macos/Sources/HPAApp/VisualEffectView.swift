@@ -31,7 +31,7 @@ struct WindowAppearanceAccessor: NSViewRepresentable {
                 window.isOpaque = false
                 window.backgroundColor = .clear
                 window.titlebarAppearsTransparent = true
-                window.isMovableByWindowBackground = true
+                window.isMovableByWindowBackground = false
             }
         }
         return view
