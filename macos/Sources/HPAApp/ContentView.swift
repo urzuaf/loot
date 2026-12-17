@@ -12,6 +12,8 @@ enum SidebarSelection: Hashable {
 @MainActor
 final class LibraryViewModel: ObservableObject {
     @Published var entries: [PresetEntry] = []
+    @Published var subfolders: [String] = []
+    @Published var favorites: Set<String> = []
     @Published var searchText: String = ""
     @Published var selection: SidebarSelection? = .original {
         didSet { renderCurrentSelection() }
@@ -38,6 +40,8 @@ final class LibraryViewModel: ObservableObject {
 
     let bridge = HPABridge()
     private let renderer = LUTRenderer()
+    private let presetManager = PresetManager()
+    private let favoritesStore = FavoritesStore()
     private var previewSourceImage: CIImage?
 
     private static let maxPreviewDimension: CGFloat = 2400
@@ -48,10 +52,26 @@ final class LibraryViewModel: ObservableObject {
         if let saved, !saved.isEmpty {
             self.customPresetsDir = saved
         }
+        self.favorites = favoritesStore.all()
+    }
+
+    var activePresetsURL: URL? {
+        let path = activePresetsDir.isEmpty ? customPresetsDir : activePresetsDir
+        guard let path, !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    var filteredEntries: [PresetEntry] {
+        filterPresets(entries, query: searchText)
+    }
+
+    var favoriteEntries: [PresetEntry] {
+        filteredEntries.filter { favorites.contains($0.relPath) }
     }
 
     var filteredTree: PresetFolderNode {
-        buildPresetTree(from: filterPresets(entries, query: searchText))
+        let extra = isSearching ? [] : subfolders
+        return buildPresetTree(from: filteredEntries, extraFolders: extra)
     }
 
     var isSearching: Bool {
@@ -59,8 +79,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     var hasActivePreset: Bool {
-        if case .preset = selection { return true }
-        return false
+        activePreset != nil
     }
 
     var activePreset: PresetEntry? {
@@ -70,6 +89,15 @@ final class LibraryViewModel: ObservableObject {
 
     var activePresetName: String {
         activePreset?.name ?? "Original"
+    }
+
+    func isFavorite(_ entry: PresetEntry) -> Bool {
+        favorites.contains(entry.relPath)
+    }
+
+    func toggleFavorite(_ entry: PresetEntry) {
+        favoritesStore.toggle(entry.relPath)
+        favorites = favoritesStore.all()
     }
 
     func stepSelection(delta: Int) {
@@ -82,17 +110,9 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
-    func zoomIn() {
-        zoomScale = min(4.0, zoomScale * 1.25)
-    }
-
-    func zoomOut() {
-        zoomScale = max(1.0, zoomScale / 1.25)
-    }
-
-    func resetZoom() {
-        zoomScale = 1.0
-    }
+    func zoomIn() { zoomScale = min(4.0, zoomScale * 1.25) }
+    func zoomOut() { zoomScale = max(1.0, zoomScale / 1.25) }
+    func resetZoom() { zoomScale = 1.0 }
 
     func sync() async {
         isSyncing = true
@@ -110,6 +130,8 @@ final class LibraryViewModel: ObservableObject {
             entries = payload.entries
             activePresetsDir = payload.presetsDir
             engineVersion = payload.engineVersion
+            subfolders = presetManager.listSubfolders(inside: URL(fileURLWithPath: payload.presetsDir, isDirectory: true))
+            favorites = favoritesStore.all()
 
             if case .preset(let current) = selection,
                !entries.contains(where: { $0.id == current.id }) {
@@ -124,6 +146,138 @@ final class LibraryViewModel: ObservableObject {
             statusText = "Sync failed"
         }
     }
+
+    // MARK: - Preset & Folder Management
+
+    func importPresetsPanel(intoSubfolder subfolder: String? = nil) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [
+            UTType(filenameExtension: "xmp") ?? .xml,
+            UTType(filenameExtension: "cube") ?? .plainText,
+        ]
+        panel.prompt = "Import Presets"
+
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            importPresetURLs(panel.urls, intoSubfolder: subfolder)
+        }
+    }
+
+    func importPresetURLs(_ urls: [URL], intoSubfolder subfolder: String? = nil) {
+        guard let root = activePresetsURL else { return }
+        do {
+            let count = try presetManager.importPresets(from: urls, into: root, subfolder: subfolder)
+            if count > 0 {
+                statusText = "Imported \(count) preset(s)"
+                Task { await sync() }
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            statusText = "Import failed"
+        }
+    }
+
+    func createFolder(named name: String, parentSubfolder: String? = nil) {
+        guard let root = activePresetsURL else { return }
+        do {
+            _ = try presetManager.createFolder(named: name, inside: root, parentSubfolder: parentSubfolder)
+            subfolders = presetManager.listSubfolders(inside: root)
+            statusText = "Created folder \"\(name)\""
+        } catch {
+            errorMessage = error.localizedDescription
+            statusText = "Failed to create folder"
+        }
+    }
+
+    func renamePreset(_ entry: PresetEntry, to newName: String) {
+        guard let root = activePresetsURL else { return }
+        do {
+            let newURL = try presetManager.renamePreset(at: entry.sourcePath, newBaseName: newName)
+            let newRel = relativePath(of: newURL, inside: root)
+            favoritesStore.rename(from: entry.relPath, to: newRel)
+            favorites = favoritesStore.all()
+            statusText = "Renamed to \"\(newName)\""
+            Task { await sync() }
+        } catch {
+            errorMessage = error.localizedDescription
+            statusText = "Rename failed"
+        }
+    }
+
+    func renameFolder(relPath: String, to newName: String) {
+        guard let root = activePresetsURL else { return }
+        do {
+            let newURL = try presetManager.renameFolder(relPath: relPath, newName: newName, inside: root)
+            let newRel = relativePath(of: newURL, inside: root)
+            favoritesStore.renameFolderPrefix(from: relPath, to: newRel)
+            favorites = favoritesStore.all()
+            statusText = "Renamed folder to \"\(newName)\""
+            Task { await sync() }
+        } catch {
+            errorMessage = error.localizedDescription
+            statusText = "Rename folder failed"
+        }
+    }
+
+    func movePreset(_ entry: PresetEntry, toSubfolder subfolder: String?) {
+        guard let root = activePresetsURL else { return }
+        do {
+            let newURL = try presetManager.movePreset(at: entry.sourcePath, toSubfolder: subfolder, inside: root)
+            let newRel = relativePath(of: newURL, inside: root)
+            favoritesStore.rename(from: entry.relPath, to: newRel)
+            favorites = favoritesStore.all()
+            statusText = "Moved \"\(entry.name)\""
+            Task { await sync() }
+        } catch {
+            errorMessage = error.localizedDescription
+            statusText = "Move failed"
+        }
+    }
+
+    func trashPreset(_ entry: PresetEntry) {
+        do {
+            try presetManager.trashPreset(at: entry.sourcePath)
+            favoritesStore.remove(entry.relPath)
+            favorites = favoritesStore.all()
+            if activePreset?.id == entry.id {
+                selection = .original
+            }
+            statusText = "Moved \"\(entry.name)\" to Trash"
+            Task { await sync() }
+        } catch {
+            errorMessage = error.localizedDescription
+            statusText = "Failed to move to Trash"
+        }
+    }
+
+    func trashFolder(relPath: String) {
+        guard let root = activePresetsURL else { return }
+        do {
+            try presetManager.trashFolder(relPath: relPath, inside: root)
+            statusText = "Moved folder \"\(relPath)\" to Trash"
+            Task { await sync() }
+        } catch {
+            errorMessage = error.localizedDescription
+            statusText = "Failed to move folder to Trash"
+        }
+    }
+
+    func revealFileInFinder(_ path: String) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    private func relativePath(of url: URL, inside root: URL) -> String {
+        let rootPath = root.standardizedFileURL.path + "/"
+        let full = url.standardizedFileURL.path
+        if full.hasPrefix(rootPath) {
+            return String(full.dropFirst(rootPath.count))
+        }
+        return url.lastPathComponent
+    }
+
+    // MARK: - Presets Directory Selection
 
     func choosePresetsFolder() {
         let panel = NSOpenPanel()
@@ -146,10 +300,11 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func revealPresetsInFinder() {
-        let path = activePresetsDir.isEmpty ? customPresetsDir : activePresetsDir
-        guard let path, !path.isEmpty else { return }
-        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        guard let url = activePresetsURL else { return }
+        NSWorkspace.shared.open(url)
     }
+
+    // MARK: - Photo Loading & Export
 
     func openPhotoPanel() {
         let panel = NSOpenPanel()
@@ -270,9 +425,13 @@ final class LibraryViewModel: ObservableObject {
 
 struct PresetRowView: View {
     let entry: PresetEntry
+    @ObservedObject var model: LibraryViewModel
+    let onPrompt: (NamePromptAction) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        let fav = model.isFavorite(entry)
+
+        HStack(spacing: 6) {
             Image(systemName: entry.format == "cube" ? "cube" : "slider.horizontal.3")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -283,6 +442,16 @@ struct PresetRowView: View {
 
             Spacer(minLength: 4)
 
+            Button {
+                model.toggleFavorite(entry)
+            } label: {
+                Image(systemName: fav ? "star.fill" : "star")
+                    .font(.caption2)
+                    .foregroundStyle(fav ? .yellow : .secondary.opacity(0.45))
+            }
+            .buttonStyle(.plain)
+            .help(fav ? "Remove from Favorites" : "Add to Favorites")
+
             Text(entry.format.uppercased())
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -291,12 +460,60 @@ struct PresetRowView: View {
                 .background(.quaternary, in: Capsule())
         }
         .padding(.vertical, 1)
+        .contextMenu {
+            Button {
+                model.toggleFavorite(entry)
+            } label: {
+                Label(
+                    fav ? "Remove from Favorites" : "Add to Favorites",
+                    systemImage: fav ? "star.slash" : "star"
+                )
+            }
+
+            Button {
+                onPrompt(.renamePreset(entry: entry))
+            } label: {
+                Label("Rename Preset…", systemImage: "pencil")
+            }
+
+            Menu {
+                Button("Root (No Folder)") {
+                    model.movePreset(entry, toSubfolder: nil)
+                }
+                if !model.subfolders.isEmpty {
+                    Divider()
+                    ForEach(model.subfolders, id: \.self) { folder in
+                        Button(folder) {
+                            model.movePreset(entry, toSubfolder: folder)
+                        }
+                    }
+                }
+            } label: {
+                Label("Move to Folder", systemImage: "folder")
+            }
+
+            Divider()
+
+            Button {
+                model.revealFileInFinder(entry.sourcePath)
+            } label: {
+                Label("Reveal in Finder", systemImage: "magnifyingglass")
+            }
+
+            Button(role: .destructive) {
+                model.trashPreset(entry)
+            } label: {
+                Label("Move to Trash", systemImage: "trash")
+            }
+        }
     }
 }
 
 struct FolderDisclosureView: View {
     let folder: PresetFolderNode
     let forceExpand: Bool
+    @ObservedObject var model: LibraryViewModel
+    let onPrompt: (NamePromptAction) -> Void
     @State private var isExpanded = true
 
     var body: some View {
@@ -307,11 +524,12 @@ struct FolderDisclosureView: View {
             )
         ) {
             ForEach(folder.subfolders) { sub in
-                FolderDisclosureView(folder: sub, forceExpand: forceExpand)
+                FolderDisclosureView(folder: sub, forceExpand: forceExpand, model: model, onPrompt: onPrompt)
             }
             ForEach(folder.presets) { entry in
-                PresetRowView(entry: entry)
+                PresetRowView(entry: entry, model: model, onPrompt: onPrompt)
                     .tag(SidebarSelection.preset(entry))
+                    .id(SidebarSelection.preset(entry))
             }
         } label: {
             HStack(spacing: 6) {
@@ -321,6 +539,33 @@ struct FolderDisclosureView: View {
                 Text("\(folder.totalPresetCount)")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
+            }
+            .contextMenu {
+                Button {
+                    model.importPresetsPanel(intoSubfolder: folder.id)
+                } label: {
+                    Label("Import Presets Here…", systemImage: "square.and.arrow.down")
+                }
+
+                Button {
+                    onPrompt(.newFolder(parentSubfolder: folder.id))
+                } label: {
+                    Label("New Subfolder…", systemImage: "folder.badge.plus")
+                }
+
+                Button {
+                    onPrompt(.renameFolder(relPath: folder.id, currentName: folder.name))
+                } label: {
+                    Label("Rename Folder…", systemImage: "pencil")
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    model.trashFolder(relPath: folder.id)
+                } label: {
+                    Label("Move Folder to Trash", systemImage: "trash")
+                }
             }
         }
     }
@@ -363,11 +608,14 @@ struct CanvasImageCard: View {
 struct ContentView: View {
     @StateObject private var model = LibraryViewModel()
     @State private var isDropTargeted = false
+    @State private var isSidebarDropTargeted = false
     @State private var showBatchExportSheet = false
+    @State private var promptAction: NamePromptAction?
     @State private var keyMonitor = KeyMonitor()
 
     var body: some View {
         let tree = model.filteredTree
+        let favs = model.favoriteEntries
 
         NavigationSplitView {
             ScrollViewReader { proxy in
@@ -378,10 +626,19 @@ struct ContentView: View {
                             .id(SidebarSelection.original)
                     }
 
+                    if !favs.isEmpty {
+                        Section("Favorites") {
+                            ForEach(favs) { entry in
+                                PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
+                                    .tag(SidebarSelection.preset(entry))
+                            }
+                        }
+                    }
+
                     if !tree.presets.isEmpty {
                         Section("Presets") {
                             ForEach(tree.presets) { entry in
-                                PresetRowView(entry: entry)
+                                PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
                                     .tag(SidebarSelection.preset(entry))
                                     .id(SidebarSelection.preset(entry))
                             }
@@ -391,19 +648,35 @@ struct ContentView: View {
                     if !tree.subfolders.isEmpty {
                         Section("Folders") {
                             ForEach(tree.subfolders) { folder in
-                                FolderDisclosureView(folder: folder, forceExpand: model.isSearching)
+                                FolderDisclosureView(
+                                    folder: folder,
+                                    forceExpand: model.isSearching,
+                                    model: model,
+                                    onPrompt: { promptAction = $0 }
+                                )
                             }
                         }
                     }
 
-                    if tree.totalPresetCount == 0 && !model.isSyncing {
-                        Text(model.isSearching ? "No matching presets" : "No presets in folder")
+                    if tree.totalPresetCount == 0 && tree.subfolders.isEmpty && !model.isSyncing {
+                        Text(model.isSearching ? "No matching presets" : "Drop .xmp/.cube files here or press ⌘I")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .listStyle(.sidebar)
                 .searchable(text: $model.searchText, placement: .sidebar, prompt: "Filter presets")
+                .overlay {
+                    if isSidebarDropTargeted {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                            .padding(6)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onDrop(of: [.fileURL], isTargeted: $isSidebarDropTargeted) { providers in
+                    handleDrop(providers: providers, presetsOnly: true)
+                }
                 .onChange(of: model.selection) { _, newSelection in
                     if let newSelection {
                         withAnimation(.easeOut(duration: 0.12)) {
@@ -412,10 +685,10 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
+            .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 380)
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 6) {
-                    if model.isSyncing {
+                    if model.isSyncing || model.isExporting {
                         ProgressView()
                             .controlSize(.mini)
                     }
@@ -576,11 +849,28 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                handleDrop(providers: providers)
+                handleDrop(providers: providers, presetsOnly: false)
             }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    Button {
+                        model.importPresetsPanel()
+                    } label: {
+                        Label("Import Presets (.xmp / .cube)…", systemImage: "square.and.arrow.down")
+                    }
+
+                    Button {
+                        promptAction = .newFolder(parentSubfolder: nil)
+                    } label: {
+                        Label("New Folder…", systemImage: "folder.badge.plus")
+                    }
+                } label: {
+                    Label("Add", systemImage: "plus")
+                }
+                .help("Import Presets (⌘I) or Create Folder (⇧⌘N)")
+
                 Button {
                     model.openPhotoPanel()
                 } label: {
@@ -607,7 +897,7 @@ struct ContentView: View {
                     } label: {
                         Label("Reveal Presets Folder in Finder", systemImage: "folder")
                     }
-                    .disabled(model.activePresetsDir.isEmpty && model.customPresetsDir == nil)
+                    .disabled(model.activePresetsURL == nil)
 
                     Button {
                         model.choosePresetsFolder()
@@ -660,6 +950,8 @@ struct ContentView: View {
                 Button("") { model.zoomIn() }.keyboardShortcut("=", modifiers: .command)
                 Button("") { model.zoomOut() }.keyboardShortcut("-", modifiers: .command)
                 Button("") { model.resetZoom() }.keyboardShortcut("0", modifiers: .command)
+                Button("") { model.importPresetsPanel() }.keyboardShortcut("i", modifiers: .command)
+                Button("") { promptAction = .newFolder(parentSubfolder: nil) }.keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("") { model.exportCurrentPhoto() }.keyboardShortcut("e", modifiers: .command)
                 Button("") {
                     if model.activePreset != nil {
@@ -679,6 +971,18 @@ struct ContentView: View {
                 )
             }
         }
+        .sheet(item: $promptAction) { action in
+            NamePromptSheet(action: action) { name in
+                switch action {
+                case .newFolder(let parent):
+                    model.createFolder(named: name, parentSubfolder: parent)
+                case .renamePreset(let entry):
+                    model.renamePreset(entry, to: name)
+                case .renameFolder(let relPath, _):
+                    model.renameFolder(relPath: relPath, to: name)
+                }
+            }
+        }
         .onAppear {
             keyMonitor.start(
                 onStep: { delta in model.stepSelection(delta: delta) },
@@ -693,22 +997,29 @@ struct ContentView: View {
         }
     }
 
-    private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
-            return false
-        }
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-            let url: URL?
-            if let data = item as? Data {
-                url = URL(dataRepresentation: data, relativeTo: nil)
-            } else if let directURL = item as? URL {
-                url = directURL
-            } else {
-                url = nil
-            }
-            guard let url else { return }
-            Task { @MainActor in
-                model.loadPhoto(from: url)
+    private func handleDrop(providers: [NSItemProvider], presetsOnly: Bool) -> Bool {
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !fileProviders.isEmpty else { return false }
+
+        for provider in fileProviders {
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let url: URL?
+                if let data = item as? Data {
+                    url = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let directURL = item as? URL {
+                    url = directURL
+                } else {
+                    url = nil
+                }
+                guard let url else { return }
+                let ext = url.pathExtension.lowercased()
+                Task { @MainActor in
+                    if ext == "xmp" || ext == "cube" {
+                        model.importPresetURLs([url])
+                    } else if !presetsOnly {
+                        model.loadPhoto(from: url)
+                    }
+                }
             }
         }
         return true
