@@ -1,12 +1,16 @@
-# `hpa` — Humble Preset Applicator
+# `loot` — Native macOS Preset & 3D LUT Engine
 
-Lightweight, **zero-dependency** Go CLI and local two-panel WebGL2 previewer for applying Adobe Lightroom `.xmp` presets and `.cube` 3D LUTs directly to photos.
+Fast, **zero-dependency** Go 3D LUT color engine and native **macOS SwiftUI + CoreImage (Metal)** desktop app for managing and applying Adobe Lightroom `.xmp` presets and `.cube` 3D LUTs directly to photos.
 
-> **Not a full photo editor:** `hpa` is built for a fast, focused workflow — *drop a folder of `.xmp` / `.cube` presets + open a photo → browse styles with arrow keys → export a single photo or batch-process an entire folder*.
+> **Focused workflow:** *organize your `.xmp` / `.cube` library → drop a photo → browse looks at 120 FPS with `↑`/`↓` → compare side-by-side or hold `Space` → export a single photo or batch-process an entire folder*.
+
+## Architecture
+
+- **`loot` CLI (Go 1.22+ standard library):** `.xmp` / `.cube` parser, linear RGB + sRGB color pipeline, dual `.cube` / `.rgba32f` cache with SHA-256 content-addressed reuse, and parallel batch photo processor (`apply`, `sync`, `list`, `convert`). Zero external dependencies.
+- **`LootApp` (macOS 14+, Swift 6 + SwiftUI + CoreImage/Metal):** real-time GPU rendering via `CIColorCubeWithColorSpace`, translucent vibrancy sidebar, folder & favorites manager, keyboard-first navigation, side-by-side comparison, live intensity slider, and native JPEG/PNG/HEIC + batch export.
 
 ## Features
 
-- **Zero external dependencies:** pure Go 1.22+ standard library — no `ffmpeg`, no Node, no runtime dependencies.
 - **Full `.xmp` → 3D LUT color engine** ($33 \times 33 \times 33$, linear RGB + sRGB IEC 61966-2-1 pipeline):
   - **White Balance:** relative (`IncrementalTemperature`, `IncrementalTint`) and absolute Kelvin (`Temperature`, `Tint`)
   - **Tone:** `Exposure2012`, `Contrast2012`, `Highlights2012`, `Shadows2012`, `Whites2012`, `Blacks2012`, plus $C^1$-continuous soft highlight roll-off
@@ -14,63 +18,66 @@ Lightweight, **zero-dependency** Go CLI and local two-panel WebGL2 previewer for
   - **Color & HSL:** `Vibrance`, `Saturation`, 8-band HSL mixer (`Hue`, `Saturation`, `Luminance`), `PointColors`, and Black & White mode (`ConvertToGrayscale` + 8-band `GrayMixer`)
   - **Color Grading / Split Toning:** Shadows, Midtones, Highlights, and Global wheels (`Hue`, `Saturation`, `Luminance`, `Balance`, `Blending`)
   - **Camera Calibration:** `ShadowTint` and row-normalized 3×3 primary `Hue` / `Saturation` matrix
-- **Multi-format preset library (`hpa sync` / `hpa list`):** scans `.xmp` and `.cube` files recursively with `index.json` caching (`mod_time`, `size`, `sha256`, and selective `engine_version` invalidation).
-- **Native Go batch export (`hpa apply`):** parallel trilinear 3D LUT application on JPEG/PNG (single photo or recursive directory), with `-intensity`, `-quality`, `-workers`, and cascading preset lookup (direct file, relative path, or friendly name).
-- **GPU-ready binary `rgba32f` format:** export and serve raw IEEE 754 little-endian `RGBA32F` cubes (`16 * N³` bytes) via `hpa convert -format rgba32f` and `GET /api/lut/{id}?format=rgba32f`.
-- **Real-time two-panel UI (`hpa ui`):** embedded single-binary HTTP server (`go:embed`) with WebGL2 `TEXTURE_3D` GPU preview, `↑`/`↓` navigation, hold `Space` for Before/After, and native JPEG export.
+- **Native macOS Preset Manager:** import `.xmp`/`.cube` (`⌘I` or drag & drop), create/rename folders (`⇧⌘N`), drag presets between folders, rename presets (updating `<crs:Name>` / `TITLE`), mark favorites (`~/.loot/favorites.json`), and move items safely to macOS Trash.
+- **Multi-format preset library (`loot sync` / `loot list`):** scans `.xmp` and `.cube` files recursively in `~/.loot/presets/` with `index.json` caching (`mod_time`, `size`, `sha256`, and selective `engine_version` invalidation).
+- **Parallel batch export (`loot apply`):** trilinear 3D LUT application on JPEG/PNG (single photo or recursive directory), with `-intensity`, `-quality`, `-workers`, and cascading preset lookup (direct file, relative path, or friendly name).
+- **GPU-ready binary `rgba32f` format:** raw IEEE 754 little-endian `RGBA32F` cubes (`16 * N³` bytes) via `loot convert -format rgba32f`.
 
 ## Requirements
 
-- **Go 1.22+**
+- **Go 1.22+** (CLI & color engine)
+- **macOS 14+** with Swift 6 / Command Line Tools (native desktop app)
 
 ## Usage
 
-### 1. Preview presets in real time (`hpa ui`)
-Place your `.xmp` or `.cube` files in `~/.hpa/presets/` (subfolders supported) and run:
+### 1. Install the `loot` CLI
 
 ```sh
-go run ./cmd/hpa ui
+go install ./cmd/loot
 ```
 
-Open `http://127.0.0.1:8080`, drag & drop a photo, and use:
-- `↑` / `↓` to switch presets instantaneously on GPU
-- Hold `Space` to compare Original vs. Preset
-- **Sync** to pick up newly added presets without restarting
-- **Export** to save the graded JPEG natively
-
-Custom directories or address:
+### 2. Launch the macOS App (`LootApp`)
 
 ```sh
-go run ./cmd/hpa ui -presets ./my-presets -cache ./my-cache -addr 127.0.0.1:8080
+swift run --package-path macos LootApp
 ```
 
-### 2. Apply a preset to one photo or an entire folder (`hpa apply`)
+Shortcuts inside the app:
+- `⌘O` (or drag & drop) — open a JPEG, PNG, HEIC, or TIFF photo
+- `↑` / `↓` — switch presets instantaneously on Metal GPU
+- Hold `Space` — compare Original vs. Preset
+- `⌘\` — Side-by-Side comparison mode
+- `⌘I` / `⇧⌘N` — import presets / create folder
+- `⌘E` / `⇧⌘E` — export current photo / batch-export a folder
+- `⌘=` / `⌘-` / `⌘0` — zoom in / zoom out / fit
+
+### 3. Apply a preset via CLI (`loot apply`)
 
 ```sh
 # Single photo (using a preset name, relative path, or direct .xmp/.cube file)
-go run ./cmd/hpa apply -preset film/warm -in photo.jpg -out graded.jpg
+loot apply -preset film/warm -in photo.jpg -out graded.jpg
 
 # Batch-process an entire folder recursively in parallel (preserving subfolders)
-go run ./cmd/hpa apply -preset "Warm Sunset" -in ./trip-photos/ -out ./trip-graded/ -intensity 0.85 -quality 95
+loot apply -preset "Warm Sunset" -in ./trip-photos/ -out ./trip-graded/ -intensity 0.85 -quality 95
 ```
 
-### 3. List and sync your preset library (`hpa list` / `hpa sync`)
+### 4. List, sync, and convert presets
 
 ```sh
-go run ./cmd/hpa list
-go run ./cmd/hpa sync
-```
-
-### 4. Convert a single `.xmp` to `.cube` or binary `.rgba32f` (`hpa convert`)
-
-```sh
-go run ./cmd/hpa convert -xmp preset.xmp -out output.cube
-go run ./cmd/hpa convert -xmp preset.xmp -format rgba32f -out output.rgba32f
+loot list
+loot sync
+loot sync -json
+loot convert -xmp preset.xmp -out output.cube
+loot convert -xmp preset.xmp -format rgba32f -out output.rgba32f
 ```
 
 ## Development & Tests
 
 ```sh
+# Go engine tests & benchmarks
 go test -race ./...
 go test -bench=. -benchmem ./internal/lut
+
+# Swift core & Metal GPU tests
+swift run --package-path macos LootCoreTests
 ```

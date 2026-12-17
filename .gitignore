@@ -6,7 +6,8 @@
 .idea/
 
 # Build artifacts
-/hpa
+/loot
+dist/
 *.exe
 *.test
 *.out
