@@ -509,13 +509,16 @@ struct PresetRowView: View {
             )
         }
         .dropDestination(for: String.self) { items, _ in
-            var moved = false
-            for id in items where id != entry.id {
-                if model.movePreset(byID: id, toSubfolder: folderID) {
-                    moved = true
+            isDropTargeted = false
+            let validIDs = items.filter { $0 != entry.id }
+            guard !validIDs.isEmpty else { return false }
+            let targetFolder = folderID
+            DispatchQueue.main.async {
+                for id in validIDs {
+                    model.movePreset(byID: id, toSubfolder: targetFolder)
                 }
             }
-            return moved
+            return true
         } isTargeted: { targeted in
             isDropTargeted = targeted
         }
@@ -638,13 +641,15 @@ struct FolderDisclosureView: View {
             }
         }
         .dropDestination(for: String.self) { items, _ in
-            var moved = false
-            for id in items {
-                if model.movePreset(byID: id, toSubfolder: folder.id) {
-                    moved = true
+            isDropTargeted = false
+            guard !items.isEmpty else { return false }
+            let targetFolder = folder.id
+            DispatchQueue.main.async {
+                for id in items {
+                    model.movePreset(byID: id, toSubfolder: targetFolder)
                 }
             }
-            return moved
+            return true
         } isTargeted: { targeted in
             isDropTargeted = targeted
         }
@@ -738,13 +743,14 @@ struct ContentView: View {
                                     .fill(isRootDropTargeted ? Color.accentColor.opacity(0.18) : .clear)
                             )
                             .dropDestination(for: String.self) { items, _ in
-                                var moved = false
-                                for id in items {
-                                    if model.movePreset(byID: id, toSubfolder: nil) {
-                                        moved = true
+                                isRootDropTargeted = false
+                                guard !items.isEmpty else { return false }
+                                DispatchQueue.main.async {
+                                    for id in items {
+                                        model.movePreset(byID: id, toSubfolder: nil)
                                     }
                                 }
-                                return moved
+                                return true
                             } isTargeted: { targeted in
                                 isRootDropTargeted = targeted
                             }
@@ -784,13 +790,14 @@ struct ContentView: View {
                     handleDrop(providers: providers, presetsOnly: true)
                 }
                 .dropDestination(for: String.self) { items, _ in
-                    var moved = false
-                    for id in items {
-                        if model.movePreset(byID: id, toSubfolder: nil) {
-                            moved = true
+                    isRootDropTargeted = false
+                    guard !items.isEmpty else { return false }
+                    DispatchQueue.main.async {
+                        for id in items {
+                            model.movePreset(byID: id, toSubfolder: nil)
                         }
                     }
-                    return moved
+                    return true
                 } isTargeted: { targeted in
                     isRootDropTargeted = targeted
                 }
