@@ -68,6 +68,32 @@ public struct HPABridge: Sendable {
         }
     }
 
+    /// Invokes `hpa apply` asynchronously to batch-grade an input directory into `outputDir`.
+    public func applyBatch(
+        presetSource: String,
+        inputDir: String,
+        outputDir: String,
+        intensity: Double,
+        quality: Int = 95
+    ) async throws -> String {
+        let (executable, prefixArgs) = resolveExecutable()
+        let clampedIntensity = min(max(intensity, 0.0), 1.0)
+        let args = prefixArgs + [
+            "apply",
+            "-preset", presetSource,
+            "-in", inputDir,
+            "-out", outputDir,
+            "-intensity", String(format: "%.3f", clampedIntensity),
+            "-quality", String(quality),
+        ]
+
+        let (stdout, stderr, exitCode) = try await runProcess(executable: executable, arguments: args)
+        guard exitCode == 0 else {
+            throw HPABridgeError.commandFailed(exitCode: exitCode, stderr: stderr)
+        }
+        return String(data: stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Batch export complete"
+    }
+
     private func runProcess(executable: URL, arguments: [String]) async throws -> (Data, String, Int32) {
         try await withCheckedThrowingContinuation { continuation in
             let process = Process()

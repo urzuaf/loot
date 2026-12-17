@@ -2,7 +2,31 @@ import AppKit
 import CoreGraphics
 import CoreImage
 import Foundation
+import ImageIO
 import Metal
+
+/// Supported output formats for native full-resolution CoreImage export.
+public enum ExportFormat: String, CaseIterable, Sendable {
+    case jpeg
+    case png
+    case heic
+
+    public var fileExtension: String {
+        switch self {
+        case .jpeg: return "jpg"
+        case .png: return "png"
+        case .heic: return "heic"
+        }
+    }
+
+    public static func from(url: URL) -> ExportFormat {
+        switch url.pathExtension.lowercased() {
+        case "png": return .png
+        case "heic", "heif": return .heic
+        default: return .jpeg
+        }
+    }
+}
 
 /// Errors thrown while loading images or binary LUT data for rendering.
 public enum LUTRendererError: Error, LocalizedError, Sendable {
@@ -145,5 +169,55 @@ public final class LUTRenderer: @unchecked Sendable {
             return nil
         }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    /// Exports `sourceURL` at full native resolution with optional LUT + intensity applied,
+    /// preserving image metadata (EXIF/GPS/orientation) via CoreImage representations.
+    public func exportImage(
+        sourceURL: URL,
+        entry: PresetEntry?,
+        intensity: Double,
+        to destinationURL: URL,
+        format: ExportFormat,
+        jpegQuality: Double = 0.95
+    ) throws {
+        let fullImage = try loadImage(from: sourceURL)
+        let output: CIImage
+        if let entry, intensity > 0.0001 {
+            let lutData = try loadLUTData(for: entry)
+            output = applyLUT(to: fullImage, rgba32fData: lutData, lutSize: entry.lutSize, intensity: intensity)
+        } else {
+            output = fullImage
+        }
+
+        let quality = min(max(jpegQuality, 0.1), 1.0)
+        let lossyOptions: [CIImageRepresentationOption: Any] = [
+            CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): quality,
+        ]
+
+        switch format {
+        case .jpeg:
+            try ciContext.writeJPEGRepresentation(
+                of: output,
+                to: destinationURL,
+                colorSpace: srgbColorSpace,
+                options: lossyOptions
+            )
+        case .png:
+            try ciContext.writePNGRepresentation(
+                of: output,
+                to: destinationURL,
+                format: .RGBA8,
+                colorSpace: srgbColorSpace
+            )
+        case .heic:
+            try ciContext.writeHEIFRepresentation(
+                of: output,
+                to: destinationURL,
+                format: .RGBA8,
+                colorSpace: srgbColorSpace,
+                options: lossyOptions
+            )
+        }
     }
 }

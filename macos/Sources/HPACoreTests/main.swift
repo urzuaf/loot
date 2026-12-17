@@ -211,6 +211,53 @@ func testFlattenPresetTreeMatchesSidebarOrder() throws {
     try expect(flat.map(\.name) == ["Root Preset", "B&W Classic", "Portra", "Gold"], "unexpected flattened order: \(flat.map(\.name))")
 }
 
+func testLUTRendererExportJPEGAndPNG() throws {
+    let renderer = LUTRenderer()
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("hpa-export-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+    // Write a 16x16 solid PNG source image.
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    let solid = CIImage(color: CIColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1.0, colorSpace: srgb)!)
+        .cropped(to: CGRect(x: 0, y: 0, width: 16, height: 16))
+    let srcURL = tmpDir.appendingPathComponent("src.png")
+    let ctx = CIContext(options: [.outputColorSpace: srgb])
+    try ctx.writePNGRepresentation(of: solid, to: srcURL, format: .RGBA8, colorSpace: srgb)
+
+    // Write an inverse 3^3 .rgba32f LUT to disk.
+    let lutURL = tmpDir.appendingPathComponent("inv.rgba32f")
+    try makeTestCubeData(size: 3, invert: true).write(to: lutURL)
+    let entry = PresetEntry(
+        id: "inv3",
+        name: "Inverse",
+        format: "cube",
+        relPath: "inv.cube",
+        sourcePath: lutURL.path,
+        cubePath: "",
+        rgba32fPath: lutURL.path,
+        lutSize: 3
+    )
+
+    // Export to PNG and verify full-res dimensions + inverted pixel.
+    let outPNG = tmpDir.appendingPathComponent("out.png")
+    try renderer.exportImage(sourceURL: srcURL, entry: entry, intensity: 1.0, to: outPNG, format: .png)
+    let loadedPNG = try renderer.loadImage(from: outPNG)
+    try expect(Int(loadedPNG.extent.width) == 16 && Int(loadedPNG.extent.height) == 16, "unexpected PNG extent: \(loadedPNG.extent)")
+    let pngCG = try expectNonNil(renderer.renderCGImage(loadedPNG), "loadedPNG")
+    let (pr, pg, pb) = sampleRGB(pngCG)
+    try expect(almostEqual(pr, 0.8) && almostEqual(pg, 0.5) && almostEqual(pb, 0.2), "exported PNG got (\(pr), \(pg), \(pb))")
+
+    // Export to JPEG and verify dimensions + inverted pixel.
+    let outJPG = tmpDir.appendingPathComponent("out.jpg")
+    try renderer.exportImage(sourceURL: srcURL, entry: entry, intensity: 1.0, to: outJPG, format: .jpeg, jpegQuality: 0.95)
+    let loadedJPG = try renderer.loadImage(from: outJPG)
+    try expect(Int(loadedJPG.extent.width) == 16 && Int(loadedJPG.extent.height) == 16, "unexpected JPG extent: \(loadedJPG.extent)")
+    let jpgCG = try expectNonNil(renderer.renderCGImage(loadedJPG), "loadedJPG")
+    let (jr, jg, jb) = sampleRGB(jpgCG)
+    try expect(almostEqual(jr, 0.8) && almostEqual(jg, 0.5) && almostEqual(jb, 0.2), "exported JPG got (\(jr), \(jg), \(jb))")
+}
+
 @main
 struct Runner {
     static func main() async {
@@ -221,6 +268,7 @@ struct Runner {
             ("testLUTRendererIdentityInverseAndIntensity", { try testLUTRendererIdentityInverseAndIntensity() }),
             ("testFilterPresetsByNameAndPath", { try testFilterPresetsByNameAndPath() }),
             ("testFlattenPresetTreeMatchesSidebarOrder", { try testFlattenPresetTreeMatchesSidebarOrder() }),
+            ("testLUTRendererExportJPEGAndPNG", { try testLUTRendererExportJPEGAndPNG() }),
         ]
 
         var passed = 0
