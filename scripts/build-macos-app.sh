@@ -41,13 +41,89 @@ PNG_1024="$TMP_DIR/AppIcon_1024.png"
 if command -v rsvg-convert >/dev/null 2>&1; then
     rsvg-convert -w 1024 -h 1024 "$SVG_ICON" -o "$PNG_1024"
 else
-    qlmanage -t -s 1024 -o "$TMP_DIR" "$SVG_ICON" >/dev/null 2>&1
-    QL_OUT="$TMP_DIR/$(basename "$SVG_ICON").png"
-    if [[ ! -f "$QL_OUT" ]]; then
-        echo "error: failed to rasterize $SVG_ICON using qlmanage" >&2
-        exit 1
-    fi
-    mv "$QL_OUT" "$PNG_1024"
+    RASTERIZER="$TMP_DIR/render_svg.swift"
+    cat <<'SWIFT' > "$RASTERIZER"
+import AppKit
+import WebKit
+
+let args = CommandLine.arguments
+guard args.count == 3 else { exit(1) }
+let svgURL = URL(fileURLWithPath: args[1])
+let outURL = URL(fileURLWithPath: args[2])
+let svgText = try String(contentsOf: svgURL, encoding: .utf8)
+
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+
+final class SVGRenderer: NSObject, WKNavigationDelegate {
+    let webView: WKWebView
+    let outURL: URL
+
+    init(outURL: URL) {
+        self.outURL = outURL
+        let config = WKWebViewConfiguration()
+        self.webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1024, height: 1024), configuration: config)
+        self.webView.setValue(false, forKey: "drawsBackground")
+        super.init()
+        self.webView.navigationDelegate = self
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            let snap = WKSnapshotConfiguration()
+            snap.rect = CGRect(x: 0, y: 0, width: 1024, height: 1024)
+            snap.snapshotWidth = 1024
+            webView.takeSnapshot(with: snap) { image, error in
+                guard let image, error == nil else {
+                    fputs("snapshot error: \(error?.localizedDescription ?? "unknown")\n", stderr)
+                    exit(1)
+                }
+                guard let rep = NSBitmapImageRep(
+                    bitmapDataPlanes: nil,
+                    pixelsWide: 1024,
+                    pixelsHigh: 1024,
+                    bitsPerSample: 8,
+                    samplesPerPixel: 4,
+                    hasAlpha: true,
+                    isPlanar: false,
+                    colorSpaceName: .deviceRGB,
+                    bytesPerRow: 0,
+                    bitsPerPixel: 0
+                ) else { exit(1) }
+                rep.size = NSSize(width: 1024, height: 1024)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                image.draw(in: NSRect(x: 0, y: 0, width: 1024, height: 1024), from: .zero, operation: .copy, fraction: 1.0)
+                NSGraphicsContext.restoreGraphicsState()
+                guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }
+                do {
+                    try png.write(to: self.outURL)
+                    exit(0)
+                } catch {
+                    fputs("write error: \(error)\n", stderr)
+                    exit(1)
+                }
+            }
+        }
+    }
+}
+
+let html = """
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><style>
+html, body { margin: 0; padding: 0; width: 1024px; height: 1024px; background: transparent; overflow: hidden; }
+svg { display: block; width: 1024px; height: 1024px; }
+</style></head>
+<body>\(svgText)</body>
+</html>
+"""
+
+let renderer = SVGRenderer(outURL: outURL)
+renderer.webView.loadHTMLString(html, baseURL: svgURL.deletingLastPathComponent())
+app.run()
+SWIFT
+    swift "$RASTERIZER" "$SVG_ICON" "$PNG_1024"
 fi
 
 ICONSET_DIR="$TMP_DIR/AppIcon.iconset"
