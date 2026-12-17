@@ -9,14 +9,14 @@ let package = Package(
     ],
     products: [
         .library(name: "LootCore", targets: ["LootCore"]),
-        .executable(name: "LootApp", targets: ["LootApp"]),
+        .executable(name: "Loot", targets: ["Loot"]),
     ],
     targets: [
         .target(
             name: "LootCore"
         ),
         .executableTarget(
-            name: "LootApp",
+            name: "Loot",
             dependencies: ["LootCore"]
         ),
         .executableTarget(

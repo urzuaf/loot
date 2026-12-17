@@ -30,16 +30,13 @@ public struct LootBridge: Sendable {
         self.binaryURL = binaryURL
     }
 
-    /// Resolves the `loot` executable URL: explicit URL -> LOOT_BIN env -> Bundle.main (MacOS/Resources) -> `/usr/bin/env loot`.
+    /// Resolves the `loot` executable URL: explicit URL -> LOOT_BIN env -> Bundle.main Resources -> `/usr/bin/env loot`.
     public func resolveExecutable() -> (executable: URL, prefixArgs: [String]) {
         if let explicit = binaryURL {
             return (explicit, [])
         }
         if let envPath = ProcessInfo.processInfo.environment["LOOT_BIN"], !envPath.isEmpty {
             return (URL(fileURLWithPath: envPath), [])
-        }
-        if let aux = Bundle.main.url(forAuxiliaryExecutable: "loot") {
-            return (aux, [])
         }
         if let bundled = Bundle.main.url(forResource: "loot", withExtension: nil) {
             return (bundled, [])

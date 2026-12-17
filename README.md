@@ -7,7 +7,7 @@ Fast, **zero-dependency** Go 3D LUT color engine and native **macOS SwiftUI + Co
 ## Architecture
 
 - **`loot` CLI (Go 1.22+ standard library):** `.xmp` / `.cube` parser, linear RGB + sRGB color pipeline, dual `.cube` / `.rgba32f` cache with SHA-256 content-addressed reuse, and parallel batch photo processor (`apply`, `sync`, `list`, `convert`). Zero external dependencies.
-- **`LootApp` (macOS 14+, Swift 6 + SwiftUI + CoreImage/Metal):** real-time GPU rendering via `CIColorCubeWithColorSpace`, translucent vibrancy sidebar, folder & favorites manager, keyboard-first navigation, side-by-side comparison, live intensity slider, and native JPEG/PNG/HEIC + batch export.
+- **`Loot` (macOS 14+, Swift 6 + SwiftUI + CoreImage/Metal):** real-time GPU rendering via `CIColorCubeWithColorSpace`, translucent vibrancy sidebar, folder & favorites manager, keyboard-first navigation, side-by-side comparison, live intensity slider, and native JPEG/PNG/HEIC + batch export.
 
 ## Features
 
@@ -36,10 +36,10 @@ Fast, **zero-dependency** Go 3D LUT color engine and native **macOS SwiftUI + Co
 go install ./cmd/loot
 ```
 
-### 2. Launch the macOS App (`LootApp`)
+### 2. Launch the macOS App (`Loot`)
 
 ```sh
-swift run --package-path macos LootApp
+swift run --package-path macos Loot
 ```
 
 Shortcuts inside the app:
