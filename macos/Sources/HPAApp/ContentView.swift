@@ -114,7 +114,7 @@ final class LibraryViewModel: ObservableObject {
     func zoomOut() { zoomScale = max(1.0, zoomScale / 1.25) }
     func resetZoom() { zoomScale = 1.0 }
 
-    func sync() async {
+    func sync(selectingRelPath: String? = nil) async {
         isSyncing = true
         errorMessage = nil
         statusText = "Syncing presets..."
@@ -133,9 +133,15 @@ final class LibraryViewModel: ObservableObject {
             subfolders = presetManager.listSubfolders(inside: URL(fileURLWithPath: payload.presetsDir, isDirectory: true))
             favorites = favoritesStore.all()
 
-            if case .preset(let current) = selection,
-               !entries.contains(where: { $0.id == current.id }) {
-                selection = .original
+            if let targetRel = selectingRelPath,
+               let matched = entries.first(where: { $0.relPath == targetRel }) {
+                selection = .preset(matched)
+            } else if case .preset(let current) = selection {
+                if let updated = entries.first(where: { $0.id == current.id || $0.relPath == current.relPath }) {
+                    selection = .preset(updated)
+                } else {
+                    selection = .original
+                }
             } else {
                 renderCurrentSelection()
             }
@@ -193,13 +199,14 @@ final class LibraryViewModel: ObservableObject {
 
     func renamePreset(_ entry: PresetEntry, to newName: String) {
         guard let root = activePresetsURL else { return }
+        let wasSelected = activePreset?.id == entry.id
         do {
             let newURL = try presetManager.renamePreset(at: entry.sourcePath, newBaseName: newName)
             let newRel = relativePath(of: newURL, inside: root)
             favoritesStore.rename(from: entry.relPath, to: newRel)
             favorites = favoritesStore.all()
             statusText = "Renamed to \"\(newName)\""
-            Task { await sync() }
+            Task { await sync(selectingRelPath: wasSelected ? newRel : nil) }
         } catch {
             errorMessage = error.localizedDescription
             statusText = "Rename failed"
@@ -223,13 +230,14 @@ final class LibraryViewModel: ObservableObject {
 
     func movePreset(_ entry: PresetEntry, toSubfolder subfolder: String?) {
         guard let root = activePresetsURL else { return }
+        let wasSelected = activePreset?.id == entry.id
         do {
             let newURL = try presetManager.movePreset(at: entry.sourcePath, toSubfolder: subfolder, inside: root)
             let newRel = relativePath(of: newURL, inside: root)
             favoritesStore.rename(from: entry.relPath, to: newRel)
             favorites = favoritesStore.all()
             statusText = "Moved \"\(entry.name)\""
-            Task { await sync() }
+            Task { await sync(selectingRelPath: wasSelected ? newRel : nil) }
         } catch {
             errorMessage = error.localizedDescription
             statusText = "Move failed"
