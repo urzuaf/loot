@@ -33,7 +33,7 @@ It is intentionally small and focused. It does not try to replace Lightroom or P
 
 Two small parts, no external dependencies:
 
-- **`loot` (Go 1.22+):** Parses `.xmp` and `.cube` files, builds $33^3$ 3D LUTs, caches `.cube` and `.rgba32f` files in `~/.loot/cache/`, and runs parallel CLI batch exports.
+- **`loot` (Go 1.22+):** Parses `.xmp` and `.cube` files, builds 3D LUTs, caches `.cube` and `.rgba32f` files in `~/.loot/cache/`, and runs parallel CLI batch exports.
 - **`Loot.app` (Swift 6 + SwiftUI + CoreImage):** Native macOS UI (~5 MB bundle with `loot` embedded) that applies the cached `.rgba32f` LUTs on the GPU via `CIColorCube`.
 
 <details>
@@ -110,4 +110,4 @@ swift run --package-path macos LootCoreTests
 
 ---
 
-<sub>Demo photo by [Jeremy Bishop](https://unsplash.com) on Unsplash.</sub>
+<sub>Demo photo by [LaPuerta Gela](https://unsplash.com/@lapuertagela) on Unsplash.</sub>
