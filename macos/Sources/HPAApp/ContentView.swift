@@ -601,17 +601,6 @@ struct FolderDisclosureView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isDropTargeted ? Color.accentColor.opacity(0.18) : .clear)
             )
-            .dropDestination(for: String.self) { items, _ in
-                var moved = false
-                for id in items {
-                    if model.movePreset(byID: id, toSubfolder: folder.id) {
-                        moved = true
-                    }
-                }
-                return moved
-            } isTargeted: { targeted in
-                isDropTargeted = targeted
-            }
             .contextMenu {
                 Button {
                     model.importPresetsPanel(intoSubfolder: folder.id)
@@ -639,6 +628,17 @@ struct FolderDisclosureView: View {
                     Label("Move Folder to Trash", systemImage: "trash")
                 }
             }
+        }
+        .dropDestination(for: String.self) { items, _ in
+            var moved = false
+            for id in items {
+                if model.movePreset(byID: id, toSubfolder: folder.id) {
+                    moved = true
+                }
+            }
+            return moved
+        } isTargeted: { targeted in
+            isDropTargeted = targeted
         }
     }
 }
@@ -774,6 +774,17 @@ struct ContentView: View {
                 }
                 .onDrop(of: [.fileURL], isTargeted: $isSidebarDropTargeted) { providers in
                     handleDrop(providers: providers, presetsOnly: true)
+                }
+                .dropDestination(for: String.self) { items, _ in
+                    var moved = false
+                    for id in items {
+                        if model.movePreset(byID: id, toSubfolder: nil) {
+                            moved = true
+                        }
+                    }
+                    return moved
+                } isTargeted: { targeted in
+                    isRootDropTargeted = targeted
                 }
                 .onChange(of: model.selection) { _, newSelection in
                     if let newSelection {
