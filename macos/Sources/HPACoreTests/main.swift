@@ -336,6 +336,34 @@ func testPresetManagerImportRenameMoveAndTrash() throws {
     }
 }
 
+func testFavoritesStorePersistenceAndRename() throws {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("hpa-fav-test-\(UUID().uuidString)")
+    let favURL = tmpDir.appendingPathComponent("favorites.json")
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+    let store = FavoritesStore(fileURL: favURL)
+    try expect(!store.isFavorite("film/warm.xmp"), "should not be favorite initially")
+
+    store.toggle("film/warm.xmp")
+    try expect(store.isFavorite("film/warm.xmp"), "should be favorite after toggle")
+
+    // Reloading from disk must preserve favorites.
+    let reloaded = FavoritesStore(fileURL: favURL)
+    try expect(reloaded.isFavorite("film/warm.xmp"), "reloaded store should contain film/warm.xmp")
+
+    // Renaming updates relPath if favorited, and ignores non-favorites.
+    reloaded.rename(from: "film/warm.xmp", to: "film/golden.xmp")
+    reloaded.rename(from: "other.xmp", to: "other2.xmp")
+    try expect(!reloaded.isFavorite("film/warm.xmp"), "old relPath should be removed")
+    try expect(reloaded.isFavorite("film/golden.xmp"), "new relPath should be favorited")
+    try expect(!reloaded.isFavorite("other2.xmp"), "non-favorite should stay non-favorite")
+
+    // Removing deletes and persists.
+    reloaded.remove("film/golden.xmp")
+    let reloaded2 = FavoritesStore(fileURL: favURL)
+    try expect(!reloaded2.isFavorite("film/golden.xmp"), "removed favorite should not persist")
+}
+
 @main
 struct Runner {
     static func main() async {
@@ -348,6 +376,7 @@ struct Runner {
             ("testFlattenPresetTreeMatchesSidebarOrder", { try testFlattenPresetTreeMatchesSidebarOrder() }),
             ("testLUTRendererExportJPEGAndPNG", { try testLUTRendererExportJPEGAndPNG() }),
             ("testPresetManagerImportRenameMoveAndTrash", { try testPresetManagerImportRenameMoveAndTrash() }),
+            ("testFavoritesStorePersistenceAndRename", { try testFavoritesStorePersistenceAndRename() }),
         ]
 
         var passed = 0
