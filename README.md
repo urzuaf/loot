@@ -36,7 +36,16 @@ Fast, **zero-dependency** Go 3D LUT color engine and native **macOS SwiftUI + Co
 go install ./cmd/loot
 ```
 
-### 2. Launch the macOS App (`Loot`)
+### 2. Build & Install the macOS App (`Loot.app`)
+
+```sh
+./scripts/build-macos-app.sh
+open dist/Loot.app
+# Or install into /Applications:
+rm -rf /Applications/Loot.app && cp -R dist/Loot.app /Applications/
+```
+
+Or run directly in development mode:
 
 ```sh
 swift run --package-path macos Loot

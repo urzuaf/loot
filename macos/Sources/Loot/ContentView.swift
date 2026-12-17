@@ -871,6 +871,7 @@ struct CanvasImageCard: View {
 struct ContentView: View {
     @StateObject private var model = LibraryViewModel()
     @StateObject private var dragState = SidebarDragState()
+    @ObservedObject private var openQueue = AppOpenQueue.shared
     @State private var isDropTargeted = false
     @State private var isSidebarDropTargeted = false
     @State private var showBatchExportSheet = false
@@ -880,11 +881,60 @@ struct ContentView: View {
     private var isRootDropTargeted: Bool { dragState.hoveredTarget == .root }
 
     var body: some View {
+        NavigationSplitView {
+            sidebarView
+        } detail: {
+            detailView
+        }
+        .toolbar {
+            mainToolbar
+        }
+        .background(hiddenShortcuts)
+        .sheet(isPresented: $showBatchExportSheet) {
+            if let preset = model.activePreset {
+                BatchExportSheet(
+                    preset: preset,
+                    intensity: model.intensity,
+                    bridge: model.bridge
+                )
+            }
+        }
+        .sheet(item: $promptAction) { action in
+            NamePromptSheet(action: action) { name in
+                switch action {
+                case .newFolder(let parent):
+                    model.createFolder(named: name, parentSubfolder: parent)
+                case .renamePreset(let entry):
+                    model.renamePreset(entry, to: name)
+                case .renameFolder(let relPath, _):
+                    model.renameFolder(relPath: relPath, to: name)
+                }
+            }
+        }
+        .onAppear {
+            keyMonitor.start(
+                onStep: { delta in model.stepSelection(delta: delta) },
+                onSpaceChanged: { holding in model.isHoldingBefore = holding }
+            )
+        }
+        .onDisappear {
+            keyMonitor.stop()
+        }
+        .task {
+            await model.sync()
+            consumeOpenQueue()
+        }
+        .onChange(of: openQueue.pendingURLs) { _, _ in
+            consumeOpenQueue()
+        }
+    }
+
+    @ViewBuilder
+    private var sidebarView: some View {
         let tree = model.filteredTree
         let favs = model.favoriteEntries
 
-        NavigationSplitView {
-            ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         // Original item
@@ -1048,8 +1098,11 @@ struct ContentView: View {
                 .padding(.vertical, 8)
                 .background(.ultraThinMaterial)
             }
-        } detail: {
-            ZStack {
+    }
+
+    @ViewBuilder
+    private var detailView: some View {
+        ZStack {
                 VisualEffectView(material: .underWindowBackground, blendingMode: .behindWindow)
                     .ignoresSafeArea()
 
@@ -1135,71 +1188,78 @@ struct ContentView: View {
                 }
 
                 // Floating translucent bottom pill with photo info + interactive intensity slider.
-                if let name = model.photoName, let res = model.photoResolution {
-                    VStack {
-                        Spacer()
-                        HStack(spacing: 10) {
-                            Text(name)
-                                .fontWeight(.medium)
-                                .lineLimit(1)
-                            Text("·")
-                                .foregroundStyle(.tertiary)
-                            Text(res)
-                                .foregroundStyle(.secondary)
-
-                            if model.zoomScale > 1.01 {
-                                Text("·")
-                                    .foregroundStyle(.tertiary)
-                                Text("\(Int(round(model.zoomScale * 100)))%")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .onTapGesture(count: 2) { model.resetZoom() }
-                            }
-
-                            Divider()
-                                .frame(height: 12)
-
-                            if case .preset(let entry) = model.selection {
-                                Label(entry.name, systemImage: "sparkles")
-                                    .lineLimit(1)
-
-                                Slider(value: $model.intensity, in: 0...1)
-                                    .controlSize(.small)
-                                    .frame(width: 100)
-
-                                Text("\(Int(round(model.intensity * 100)))%")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 34, alignment: .trailing)
-                                    .help("Double-click to reset to 100%")
-                                    .onTapGesture(count: 2) {
-                                        model.intensity = 1.0
-                                    }
-                            } else {
-                                Text("Original")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .font(.caption)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
-                        )
-                        .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
-                        .padding(.bottom, 16)
-                    }
-                }
+                floatingBottomPill
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
                 handleDrop(providers: providers, presetsOnly: false)
             }
+    }
+
+    @ViewBuilder
+    private var floatingBottomPill: some View {
+        if let name = model.photoName, let res = model.photoResolution {
+            VStack {
+                Spacer()
+                HStack(spacing: 10) {
+                    Text(name)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                    Text("·")
+                        .foregroundStyle(.tertiary)
+                    Text(res)
+                        .foregroundStyle(.secondary)
+
+                    if model.zoomScale > 1.01 {
+                        Text("·")
+                            .foregroundStyle(.tertiary)
+                        Text("\(Int(round(model.zoomScale * 100)))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .onTapGesture(count: 2) { model.resetZoom() }
+                    }
+
+                    Divider()
+                        .frame(height: 12)
+
+                    if case .preset(let entry) = model.selection {
+                        Label(entry.name, systemImage: "sparkles")
+                            .lineLimit(1)
+
+                        Slider(value: $model.intensity, in: 0...1)
+                            .controlSize(.small)
+                            .frame(width: 100)
+
+                        Text("\(Int(round(model.intensity * 100)))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, alignment: .trailing)
+                            .help("Double-click to reset to 100%")
+                            .onTapGesture(count: 2) {
+                                model.intensity = 1.0
+                            }
+                    } else {
+                        Text("Original")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.caption)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
+                )
+                .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
+                .padding(.bottom, 16)
+            }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+    }
+
+    @ToolbarContentBuilder
+    private var mainToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
                     Button {
                         model.importPresetsPanel()
@@ -1288,58 +1348,49 @@ struct ContentView: View {
                 } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
-                .disabled((model.sourcePhotoURL == nil && model.activePreset == nil) || model.isExporting)
-            }
+            .disabled((model.sourcePhotoURL == nil && model.activePreset == nil) || model.isExporting)
         }
-        .background(
-            Group {
-                Button("") { model.zoomIn() }.keyboardShortcut("=", modifiers: .command)
-                Button("") { model.zoomOut() }.keyboardShortcut("-", modifiers: .command)
-                Button("") { model.resetZoom() }.keyboardShortcut("0", modifiers: .command)
-                Button("") { model.importPresetsPanel() }.keyboardShortcut("i", modifiers: .command)
-                Button("") { promptAction = .newFolder(parentSubfolder: nil) }.keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("") { model.exportCurrentPhoto() }.keyboardShortcut("e", modifiers: .command)
-                Button("") {
-                    if model.activePreset != nil {
-                        showBatchExportSheet = true
-                    }
-                }.keyboardShortcut("e", modifiers: [.command, .shift])
-            }
-            .frame(width: 0, height: 0)
-            .opacity(0)
-        )
-        .sheet(isPresented: $showBatchExportSheet) {
-            if let preset = model.activePreset {
-                BatchExportSheet(
-                    preset: preset,
-                    intensity: model.intensity,
-                    bridge: model.bridge
-                )
-            }
-        }
-        .sheet(item: $promptAction) { action in
-            NamePromptSheet(action: action) { name in
-                switch action {
-                case .newFolder(let parent):
-                    model.createFolder(named: name, parentSubfolder: parent)
-                case .renamePreset(let entry):
-                    model.renamePreset(entry, to: name)
-                case .renameFolder(let relPath, _):
-                    model.renameFolder(relPath: relPath, to: name)
+    }
+
+    @ViewBuilder
+    private var hiddenShortcuts: some View {
+        Group {
+            Button("") { model.zoomIn() }.keyboardShortcut("=", modifiers: .command)
+            Button("") { model.zoomOut() }.keyboardShortcut("-", modifiers: .command)
+            Button("") { model.resetZoom() }.keyboardShortcut("0", modifiers: .command)
+            Button("") { model.importPresetsPanel() }.keyboardShortcut("i", modifiers: .command)
+            Button("") { promptAction = .newFolder(parentSubfolder: nil) }.keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("") { model.exportCurrentPhoto() }.keyboardShortcut("e", modifiers: .command)
+            Button("") {
+                if model.activePreset != nil {
+                    showBatchExportSheet = true
                 }
+            }.keyboardShortcut("e", modifiers: [.command, .shift])
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+    }
+
+    private func consumeOpenQueue() {
+        let urls = openQueue.pendingURLs
+        guard !urls.isEmpty else { return }
+        openQueue.pendingURLs.removeAll()
+
+        var presets: [URL] = []
+        var photo: URL?
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            if ext == "xmp" || ext == "cube" {
+                presets.append(url)
+            } else if photo == nil {
+                photo = url
             }
         }
-        .onAppear {
-            keyMonitor.start(
-                onStep: { delta in model.stepSelection(delta: delta) },
-                onSpaceChanged: { holding in model.isHoldingBefore = holding }
-            )
+        if !presets.isEmpty {
+            model.importPresetURLs(presets)
         }
-        .onDisappear {
-            keyMonitor.stop()
-        }
-        .task {
-            await model.sync()
+        if let photo {
+            model.loadPhoto(from: photo)
         }
     }
 

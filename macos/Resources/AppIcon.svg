@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <filter id="lutg3-shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#3b2621" flood-opacity="0.22" />
+    </filter>
+    <filter id="lutg3-cube-shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="22" />
+    </filter>
+
+    
+    <linearGradient id="lutg3-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF4E4" />
+      <stop offset="55%" stop-color="#FDE3C8" />
+      <stop offset="100%" stop-color="#F6C8B0" />
+    </linearGradient>
+    <radialGradient id="lutg3-glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="lutg3-rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#D99B82" stop-opacity="0.25" />
+    </linearGradient>
+
+    <clipPath id="lutg3-clip-squircle">
+      <rect x="100" y="100" width="824" height="824" rx="185" ry="185" />
+    </clipPath>
+  </defs>
+
+  <g filter="url(#lutg3-shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#lutg3-bg)" />
+  </g>
+  <g clip-path="url(#lutg3-clip-squircle)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#lutg3-glow)" />
+    <circle cx="240" cy="240" r="240" fill="#FFE6A7" opacity="0.4" />
+    <circle cx="790" cy="790" r="260" fill="#E8A5C8" opacity="0.28" />
+
+    <ellipse cx="512" cy="792" rx="185" ry="40" fill="#8C5248" opacity="0.22" filter="url(#lutg3-cube-shadow)" />
+
+    
+    <g stroke-width="20" stroke-linejoin="round">
+      <polygon points="512,268 606,322 512,376 418,322" fill="#FFF0B8" stroke="#FFF0B8" />
+      <polygon points="402,332 496,386 402,440 308,386" fill="#C9E3C5" stroke="#C9E3C5" />
+      <polygon points="622,332 716,386 622,440 528,386" fill="#FFCA99" stroke="#FFCA99" />
+      <polygon points="512,396 606,450 512,504 418,450" fill="#F0B5A1" stroke="#F0B5A1" />
+    </g>
+
+    
+    <g stroke-width="20" stroke-linejoin="round">
+      <polygon points="306,412 400,466 400,564 306,510" fill="#99CFC0" stroke="#99CFC0" />
+      <polygon points="416,476 502,526 502,624 416,574" fill="#97A8B8" stroke="#97A8B8" />
+      <polygon points="306,536 400,590 400,688 306,634" fill="#6AA3A8" stroke="#6AA3A8" />
+      <polygon points="416,600 502,650 502,748 416,698" fill="#5D6F8F" stroke="#5D6F8F" />
+    </g>
+
+    
+    <g stroke-width="20" stroke-linejoin="round">
+      <polygon points="624,466 718,412 718,510 624,564" fill="#F29E84" stroke="#F29E84" />
+      <polygon points="522,526 608,476 608,574 522,624" fill="#CA8496" stroke="#CA8496" />
+      <polygon points="624,590 718,536 718,634 624,688" fill="#B56E82" stroke="#B56E82" />
+      <polygon points="522,650 608,600 608,698 522,748" fill="#6D587F" stroke="#6D587F" />
+    </g>
+  </g>
+  <rect x="103" y="103" width="818" height="818" rx="182" ry="182" fill="none" stroke="url(#lutg3-rim)" stroke-width="6" />
+</svg>
