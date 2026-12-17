@@ -25,6 +25,7 @@ final class LibraryViewModel: ObservableObject {
 
     @Published var originalPreviewImage: NSImage?
     @Published var renderedImage: NSImage?
+    @Published var sourcePhotoURL: URL?
     @Published var photoName: String?
     @Published var photoResolution: String?
     @Published var activePresetsDir: String = ""
@@ -32,9 +33,10 @@ final class LibraryViewModel: ObservableObject {
     @Published var statusText: String = "Ready"
     @Published var engineVersion: String = ""
     @Published var isSyncing: Bool = false
+    @Published var isExporting: Bool = false
     @Published var errorMessage: String?
 
-    private let bridge = HPABridge()
+    let bridge = HPABridge()
     private let renderer = LUTRenderer()
     private var previewSourceImage: CIImage?
 
@@ -61,9 +63,13 @@ final class LibraryViewModel: ObservableObject {
         return false
     }
 
+    var activePreset: PresetEntry? {
+        if case .preset(let entry) = selection { return entry }
+        return nil
+    }
+
     var activePresetName: String {
-        if case .preset(let entry) = selection { return entry.name }
-        return "Original"
+        activePreset?.name ?? "Original"
     }
 
     func stepSelection(delta: Int) {
@@ -161,6 +167,7 @@ final class LibraryViewModel: ObservableObject {
         do {
             let fullImage = try renderer.loadImage(from: url)
             let extent = fullImage.extent.integral
+            sourcePhotoURL = url
             photoName = url.lastPathComponent
             photoResolution = "\(Int(extent.width)) × \(Int(extent.height))"
             let scaled = renderer.downscale(fullImage, maxDimension: Self.maxPreviewDimension)
@@ -174,6 +181,60 @@ final class LibraryViewModel: ObservableObject {
             errorMessage = error.localizedDescription
             statusText = "Failed to open photo"
         }
+    }
+
+    func exportCurrentPhoto() {
+        guard let sourcePhotoURL, !isExporting else { return }
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.jpeg, .png, .heic]
+        panel.canCreateDirectories = true
+        panel.prompt = "Export"
+
+        let base = sourcePhotoURL.deletingPathExtension().lastPathComponent
+        let suffix = sanitizeFilename(activePresetName)
+        panel.nameFieldStringValue = "\(base)_\(suffix).jpg"
+
+        guard panel.runModal() == .OK, let destURL = panel.url else { return }
+
+        let format = ExportFormat.from(url: destURL)
+        let selectedEntry = activePreset
+        let currentIntensity = intensity
+        let rendererRef = renderer
+
+        isExporting = true
+        errorMessage = nil
+        statusText = "Exporting \(destURL.lastPathComponent)…"
+
+        Task {
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try rendererRef.exportImage(
+                        sourceURL: sourcePhotoURL,
+                        entry: selectedEntry,
+                        intensity: currentIntensity,
+                        to: destURL,
+                        format: format,
+                        jpegQuality: 0.95
+                    )
+                }.value
+                statusText = "Exported \(destURL.lastPathComponent)"
+            } catch {
+                errorMessage = error.localizedDescription
+                statusText = "Export failed"
+            }
+            isExporting = false
+        }
+    }
+
+    private func sanitizeFilename(_ name: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let cleaned = name.unicodeScalars.map { scalar -> String in
+            if allowed.contains(scalar) { return String(scalar) }
+            if scalar == " " { return "_" }
+            return ""
+        }.joined()
+        return cleaned.isEmpty ? "graded" : cleaned
     }
 
     func renderCurrentSelection() {
@@ -302,6 +363,7 @@ struct CanvasImageCard: View {
 struct ContentView: View {
     @StateObject private var model = LibraryViewModel()
     @State private var isDropTargeted = false
+    @State private var showBatchExportSheet = false
     @State private var keyMonitor = KeyMonitor()
 
     var body: some View {
@@ -572,6 +634,25 @@ struct ContentView: View {
                 }
                 .disabled(model.isSyncing)
                 .keyboardShortcut("r", modifiers: .command)
+
+                Menu {
+                    Button {
+                        model.exportCurrentPhoto()
+                    } label: {
+                        Label("Export Current Photo…", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(model.sourcePhotoURL == nil || model.isExporting)
+
+                    Button {
+                        showBatchExportSheet = true
+                    } label: {
+                        Label("Batch Export Folder…", systemImage: "square.stack.3d.up")
+                    }
+                    .disabled(model.activePreset == nil)
+                } label: {
+                    Label("Export", systemImage: "square.and.arrow.up")
+                }
+                .disabled((model.sourcePhotoURL == nil && model.activePreset == nil) || model.isExporting)
             }
         }
         .background(
@@ -579,10 +660,25 @@ struct ContentView: View {
                 Button("") { model.zoomIn() }.keyboardShortcut("=", modifiers: .command)
                 Button("") { model.zoomOut() }.keyboardShortcut("-", modifiers: .command)
                 Button("") { model.resetZoom() }.keyboardShortcut("0", modifiers: .command)
+                Button("") { model.exportCurrentPhoto() }.keyboardShortcut("e", modifiers: .command)
+                Button("") {
+                    if model.activePreset != nil {
+                        showBatchExportSheet = true
+                    }
+                }.keyboardShortcut("e", modifiers: [.command, .shift])
             }
             .frame(width: 0, height: 0)
             .opacity(0)
         )
+        .sheet(isPresented: $showBatchExportSheet) {
+            if let preset = model.activePreset {
+                BatchExportSheet(
+                    preset: preset,
+                    intensity: model.intensity,
+                    bridge: model.bridge
+                )
+            }
+        }
         .onAppear {
             keyMonitor.start(
                 onStep: { delta in model.stepSelection(delta: delta) },
