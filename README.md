@@ -12,9 +12,9 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-2ea44f?style=flat)](#how-it-works)
 
 </div>
-
-<!-- Drop your demo video here in GitHub's README editor -->
-
+<p align="center">
+  <img width="860" height="481" alt="demo" src="https://github.com/user-attachments/assets/18f9c39d-7acb-44e2-b6c1-5ea51670fe05" />
+</p>
 ---
 
 ## About
