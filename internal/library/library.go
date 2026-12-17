@@ -114,6 +114,15 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 	activeCubes := make(map[string]bool)
 	activeRGBA := make(map[string]bool)
 
+	// Secondary lookup by content SHA-256 so moving a preset between folders
+	// reuses its cached .cube/.rgba32f instantly without recomputing the 3D LUT.
+	bySHA := make(map[string]cacheEntry, len(oldIdx.Files))
+	for _, prev := range oldIdx.Files {
+		if prev.SHA256 != "" && prev.LUTSize >= 2 && prev.CubeFile != "" && prev.RGBA32FFile != "" {
+			bySHA[prev.SHA256] = prev
+		}
+	}
+
 	walkErr := filepath.WalkDir(opts.PresetsDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -179,9 +188,14 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 		}
 		sum := sha256Hex(data)
 
-		// Content-hash fast path: file was touched/copied with identical bytes.
+		// Content-hash fast path: file was touched, copied, or moved between folders
+		// with identical bytes -> reuse existing cached .cube and .rgba32f instantly.
 		if !invalidated {
-			if prev, ok := oldIdx.Files[rel]; ok && prev.SHA256 == sum && prev.LUTSize >= 2 && prev.RGBA32FFile != "" {
+			prev, ok := oldIdx.Files[rel]
+			if !ok || prev.SHA256 != sum {
+				prev, ok = bySHA[sum]
+			}
+			if ok && prev.SHA256 == sum && prev.LUTSize >= 2 && prev.RGBA32FFile != "" {
 				cubePath := filepath.Join(opts.CacheDir, prev.CubeFile)
 				rgbaPath := filepath.Join(opts.CacheDir, prev.RGBA32FFile)
 				if fileExists(cubePath) && fileExists(rgbaPath) {

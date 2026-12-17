@@ -299,3 +299,55 @@ func TestSync_GeneratesAndCleansRGBA32FCache(t *testing.T) {
 		t.Errorf("expected orphan %s to be deleted", oldRGBA)
 	}
 }
+
+func TestSync_MoveBetweenFoldersReusesCache(t *testing.T) {
+	presetsDir := filepath.Join(t.TempDir(), "presets")
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+
+	srcPath := filepath.Join(presetsDir, "warm.xmp")
+	writeTestFile(t, srcPath, sampleXMP("Warm Look", 0.5))
+
+	opts := SyncOptions{
+		PresetsDir:    presetsDir,
+		CacheDir:      cacheDir,
+		LUTSize:       5,
+		EngineVersion: "0.1.0",
+	}
+
+	res1, err := Sync(opts)
+	if err != nil {
+		t.Fatalf("initial Sync failed: %v", err)
+	}
+	if res1.Generated != 1 || len(res1.Entries) != 1 {
+		t.Fatalf("initial Sync = %+v", res1)
+	}
+	origCube := res1.Entries[0].CubePath
+	origRGBA := res1.Entries[0].RGBA32FPath
+
+	// Move preset into a subfolder without changing its bytes.
+	movedPath := filepath.Join(presetsDir, "film", "warm.xmp")
+	if err := os.MkdirAll(filepath.Dir(movedPath), 0o755); err != nil {
+		t.Fatalf("mkdir film: %v", err)
+	}
+	if err := os.Rename(srcPath, movedPath); err != nil {
+		t.Fatalf("rename preset: %v", err)
+	}
+
+	res2, err := Sync(opts)
+	if err != nil {
+		t.Fatalf("post-move Sync failed: %v", err)
+	}
+	if res2.Generated != 0 || res2.Cached != 1 || len(res2.Entries) != 1 {
+		t.Fatalf("post-move Sync = %+v, want Generated=0 Cached=1", res2)
+	}
+	if res2.Entries[0].RelPath != "film/warm.xmp" {
+		t.Errorf("RelPath = %q, want film/warm.xmp", res2.Entries[0].RelPath)
+	}
+	if res2.Entries[0].CubePath != origCube || res2.Entries[0].RGBA32FPath != origRGBA {
+		t.Errorf("expected cached LUT files to be reused: got (%s, %s), want (%s, %s)",
+			res2.Entries[0].CubePath, res2.Entries[0].RGBA32FPath, origCube, origRGBA)
+	}
+	if !fileExists(origCube) || !fileExists(origRGBA) {
+		t.Errorf("reused cache files should still exist on disk")
+	}
+}
