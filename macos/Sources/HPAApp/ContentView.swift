@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 enum SidebarSelection: Hashable {
     case original
     case preset(PresetEntry)
+
+    var presetID: String? {
+        if case .preset(let entry) = self { return entry.id }
+        return nil
+    }
 }
 
 @MainActor
@@ -16,7 +21,16 @@ final class LibraryViewModel: ObservableObject {
     @Published var favorites: Set<String> = []
     @Published var searchText: String = ""
     @Published var selection: SidebarSelection? = .original {
-        didSet { renderCurrentSelection() }
+        didSet {
+            // Skip GPU re-render when the same LUT is still active (e.g. moved to another folder).
+            if case .preset(let oldE) = oldValue,
+               case .preset(let newE) = selection,
+               oldE.id == newE.id,
+               oldE.rgba32fPath == newE.rgba32fPath {
+                return
+            }
+            renderCurrentSelection()
+        }
     }
     @Published var intensity: Double = 1.0 {
         didSet { renderCurrentSelection() }
@@ -91,6 +105,10 @@ final class LibraryViewModel: ObservableObject {
         activePreset?.name ?? "Original"
     }
 
+    func isSelected(_ entry: PresetEntry) -> Bool {
+        selection?.presetID == entry.id
+    }
+
     func isFavorite(_ entry: PresetEntry) -> Bool {
         favorites.contains(entry.relPath)
     }
@@ -103,7 +121,15 @@ final class LibraryViewModel: ObservableObject {
     func stepSelection(delta: Int) {
         let ordered: [SidebarSelection] = [.original] + flattenPresetTree(filteredTree).map { .preset($0) }
         guard !ordered.isEmpty else { return }
-        let currentIndex = selection.flatMap { ordered.firstIndex(of: $0) } ?? 0
+        let currentIndex = selection.flatMap { cur in
+            ordered.firstIndex { item in
+                switch (cur, item) {
+                case (.original, .original): return true
+                case (.preset(let a), .preset(let b)): return a.id == b.id
+                default: return false
+                }
+            }
+        } ?? 0
         let nextIndex = max(0, min(ordered.count - 1, currentIndex + delta))
         if nextIndex != currentIndex {
             selection = ordered[nextIndex]
@@ -114,11 +140,15 @@ final class LibraryViewModel: ObservableObject {
     func zoomOut() { zoomScale = max(1.0, zoomScale / 1.25) }
     func resetZoom() { zoomScale = 1.0 }
 
-    func sync(selectingRelPath: String? = nil) async {
-        isSyncing = true
-        errorMessage = nil
-        statusText = "Syncing presets..."
-        defer { isSyncing = false }
+    func sync(silent: Bool = false, selectingRelPath: String? = nil) async {
+        if !silent {
+            isSyncing = true
+            errorMessage = nil
+            statusText = "Syncing presets..."
+        }
+        defer {
+            if !silent { isSyncing = false }
+        }
 
         let env = ProcessInfo.processInfo.environment
         let presetsDir = env["HPA_PRESETS_DIR"] ?? customPresetsDir
@@ -126,7 +156,9 @@ final class LibraryViewModel: ObservableObject {
 
         do {
             let payload = try await bridge.sync(presetsDir: presetsDir, cacheDir: cacheDir)
-            renderer.clearLUTCache()
+            if payload.generated > 0 || !silent {
+                renderer.clearLUTCache()
+            }
             entries = payload.entries
             activePresetsDir = payload.presetsDir
             engineVersion = payload.engineVersion
@@ -142,14 +174,18 @@ final class LibraryViewModel: ObservableObject {
                 } else {
                     selection = .original
                 }
-            } else {
+            } else if !silent {
                 renderCurrentSelection()
             }
 
-            statusText = "\(payload.entries.count) presets · engine \(payload.engineVersion)"
+            if !silent {
+                statusText = "\(payload.entries.count) presets · engine \(payload.engineVersion)"
+            }
         } catch {
-            errorMessage = error.localizedDescription
-            statusText = "Sync failed"
+            if !silent {
+                errorMessage = error.localizedDescription
+                statusText = "Sync failed"
+            }
         }
     }
 
@@ -234,10 +270,31 @@ final class LibraryViewModel: ObservableObject {
         do {
             let newURL = try presetManager.movePreset(at: entry.sourcePath, toSubfolder: subfolder, inside: root)
             let newRel = relativePath(of: newURL, inside: root)
+            guard newRel != entry.relPath else { return }
+
+            // Optimistic UI update: move immediately in memory (0 ms) without re-rendering GPU image.
+            let movedEntry = PresetEntry(
+                id: entry.id,
+                name: entry.name,
+                format: entry.format,
+                relPath: newRel,
+                sourcePath: newURL.path,
+                cubePath: entry.cubePath,
+                rgba32fPath: entry.rgba32fPath,
+                lutSize: entry.lutSize
+            )
+            if let idx = entries.firstIndex(where: { $0.id == entry.id }) {
+                entries[idx] = movedEntry
+            }
+            if wasSelected {
+                selection = .preset(movedEntry)
+            }
             favoritesStore.rename(from: entry.relPath, to: newRel)
             favorites = favoritesStore.all()
             statusText = "Moved \"\(entry.name)\""
-            Task { await sync(selectingRelPath: wasSelected ? newRel : nil) }
+
+            // Persist updated relPath to index.json silently in the background.
+            Task { await sync(silent: true, selectingRelPath: wasSelected ? newRel : nil) }
         } catch {
             errorMessage = error.localizedDescription
             statusText = "Move failed"
@@ -256,11 +313,12 @@ final class LibraryViewModel: ObservableObject {
             try presetManager.trashPreset(at: entry.sourcePath)
             favoritesStore.remove(entry.relPath)
             favorites = favoritesStore.all()
+            entries.removeAll { $0.id == entry.id }
             if activePreset?.id == entry.id {
                 selection = .original
             }
             statusText = "Moved \"\(entry.name)\" to Trash"
-            Task { await sync() }
+            Task { await sync(silent: true) }
         } catch {
             errorMessage = error.localizedDescription
             statusText = "Failed to move to Trash"
@@ -438,23 +496,42 @@ final class LibraryViewModel: ObservableObject {
     }
 }
 
-struct PresetRowView: View {
-    let entry: PresetEntry
-    let folderID: String?
-    @ObservedObject var model: LibraryViewModel
-    let onPrompt: (NamePromptAction) -> Void
-    @State private var isDropTargeted = false
+struct SidebarSectionHeader: View {
+    let title: String
+    var highlighted: Bool = false
 
     var body: some View {
+        HStack {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(highlighted ? Color.accentColor : .secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+}
+
+struct PresetRowView: View {
+    let entry: PresetEntry
+    @ObservedObject var model: LibraryViewModel
+    let onPrompt: (NamePromptAction) -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        let selected = model.isSelected(entry)
         let fav = model.isFavorite(entry)
 
         HStack(spacing: 6) {
             Image(systemName: entry.format == "cube" ? "cube" : "slider.horizontal.3")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
                 .frame(width: 14)
 
             Text(entry.name)
+                .font(.subheadline)
+                .foregroundStyle(selected ? .white : .primary)
                 .lineLimit(1)
 
             Spacer(minLength: 4)
@@ -464,26 +541,35 @@ struct PresetRowView: View {
             } label: {
                 Image(systemName: fav ? "star.fill" : "star")
                     .font(.caption2)
-                    .foregroundStyle(fav ? .yellow : .secondary.opacity(0.45))
+                    .foregroundStyle(
+                        fav ? .yellow : (selected ? .white.opacity(0.55) : .secondary.opacity(isHovered ? 0.8 : 0.35))
+                    )
             }
             .buttonStyle(.plain)
             .help(fav ? "Remove from Favorites" : "Add to Favorites")
 
             Text(entry.format.uppercased())
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(selected ? .white.opacity(0.9) : .secondary)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1.5)
-                .background(.quaternary, in: Capsule())
+                .background(
+                    selected ? AnyShapeStyle(.white.opacity(0.2)) : AnyShapeStyle(.quaternary),
+                    in: Capsule()
+                )
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isDropTargeted ? Color.accentColor.opacity(0.18) : .clear)
+                .fill(selected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.06) : .clear))
         )
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .onTapGesture {
+            model.selection = .preset(entry)
+        }
         .draggable(entry.id) {
             HStack(spacing: 8) {
                 Image(systemName: entry.format == "cube" ? "cube" : "slider.horizontal.3")
@@ -507,20 +593,6 @@ struct PresetRowView: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
             )
-        }
-        .dropDestination(for: String.self) { items, _ in
-            isDropTargeted = false
-            let validIDs = items.filter { $0 != entry.id }
-            guard !validIDs.isEmpty else { return false }
-            let targetFolder = folderID
-            DispatchQueue.main.async {
-                for id in validIDs {
-                    model.movePreset(byID: id, toSubfolder: targetFolder)
-                }
-            }
-            return true
-        } isTargeted: { targeted in
-            isDropTargeted = targeted
         }
         .contextMenu {
             Button {
@@ -571,47 +643,53 @@ struct PresetRowView: View {
     }
 }
 
-struct FolderDisclosureView: View {
+/// Real VStack container for a folder so dropping anywhere inside its bounds
+/// (header, rows, or gaps between items) moves the preset into this folder.
+struct FolderContainerView: View {
     let folder: PresetFolderNode
+    let depth: Int
     let forceExpand: Bool
     @ObservedObject var model: LibraryViewModel
     let onPrompt: (NamePromptAction) -> Void
     @State private var isExpanded = true
     @State private var isDropTargeted = false
 
+    private var expanded: Bool { forceExpand || isExpanded }
+
     var body: some View {
-        DisclosureGroup(
-            isExpanded: Binding(
-                get: { forceExpand || isExpanded },
-                set: { isExpanded = $0 }
-            )
-        ) {
-            ForEach(folder.subfolders) { sub in
-                FolderDisclosureView(folder: sub, forceExpand: forceExpand, model: model, onPrompt: onPrompt)
-            }
-            ForEach(folder.presets) { entry in
-                PresetRowView(entry: entry, folderID: folder.id, model: model, onPrompt: onPrompt)
-                    .tag(SidebarSelection.preset(entry))
-                    .id(SidebarSelection.preset(entry))
-            }
-        } label: {
+        VStack(alignment: .leading, spacing: 0) {
+            // Folder header row
             HStack(spacing: 6) {
-                Label(folder.name, systemImage: isDropTargeted ? "folder.fill" : "folder")
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .frame(width: 12)
+
+                Image(systemName: isDropTargeted ? "folder.fill" : "folder")
+                    .font(.subheadline)
+                    .foregroundStyle(isDropTargeted ? Color.accentColor : .secondary)
+
+                Text(folder.name)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(isDropTargeted ? Color.accentColor : .primary)
+                    .lineLimit(1)
+
                 Spacer()
+
                 Text("\(folder.totalPresetCount)")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isDropTargeted ? Color.accentColor.opacity(0.18) : .clear)
-            )
+            .onTapGesture {
+                withAnimation(.easeInOut(duration: 0.14)) {
+                    isExpanded.toggle()
+                }
+            }
             .contextMenu {
                 Button {
                     model.importPresetsPanel(intoSubfolder: folder.id)
@@ -639,12 +717,41 @@ struct FolderDisclosureView: View {
                     Label("Move Folder to Trash", systemImage: "trash")
                 }
             }
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(folder.subfolders) { sub in
+                        FolderContainerView(
+                            folder: sub,
+                            depth: depth + 1,
+                            forceExpand: forceExpand,
+                            model: model,
+                            onPrompt: onPrompt
+                        )
+                    }
+                    ForEach(folder.presets) { entry in
+                        PresetRowView(entry: entry, model: model, onPrompt: onPrompt)
+                            .id(SidebarSelection.preset(entry))
+                    }
+                }
+                .padding(.leading, 14)
+            }
         }
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isDropTargeted ? Color.accentColor.opacity(0.14) : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(isDropTargeted ? Color.accentColor.opacity(0.55) : .clear, lineWidth: 1)
+        )
+        .contentShape(Rectangle())
         .dropDestination(for: String.self) { items, _ in
             isDropTargeted = false
             guard !items.isEmpty else { return false }
             let targetFolder = folder.id
-            DispatchQueue.main.async {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
                 for id in items {
                     model.movePreset(byID: id, toSubfolder: targetFolder)
                 }
@@ -705,47 +812,65 @@ struct ContentView: View {
 
         NavigationSplitView {
             ScrollViewReader { proxy in
-                List(selection: $model.selection) {
-                    Section {
-                        Label("Original", systemImage: "photo")
-                            .tag(SidebarSelection.original)
-                            .id(SidebarSelection.original)
-                    }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // Original item
+                        let originalSelected = model.selection == .original
+                        HStack(spacing: 8) {
+                            Image(systemName: "photo")
+                                .font(.caption)
+                                .foregroundStyle(originalSelected ? .white : .secondary)
+                                .frame(width: 14)
+                            Text("Original")
+                                .font(.subheadline)
+                                .foregroundStyle(originalSelected ? .white : .primary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(originalSelected ? Color.accentColor : .clear)
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.selection = .original }
+                        .id(SidebarSelection.original)
 
-                    if !favs.isEmpty {
-                        Section("Favorites") {
-                            ForEach(favs) { entry in
-                                PresetRowView(entry: entry, folderID: nil, model: model, onPrompt: { promptAction = $0 })
-                                    .tag(SidebarSelection.preset(entry))
+                        if !favs.isEmpty {
+                            SidebarSectionHeader(title: "Favorites")
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(favs) { entry in
+                                    PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
+                                }
                             }
                         }
-                    }
 
-                    if !tree.presets.isEmpty || !tree.subfolders.isEmpty {
-                        Section {
-                            ForEach(tree.presets) { entry in
-                                PresetRowView(entry: entry, folderID: nil, model: model, onPrompt: { promptAction = $0 })
-                                    .tag(SidebarSelection.preset(entry))
-                                    .id(SidebarSelection.preset(entry))
+                        // Root presets container (drop anywhere here to move out of folders)
+                        if !tree.presets.isEmpty || !tree.subfolders.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                SidebarSectionHeader(
+                                    title: isRootDropTargeted ? "Presets — Drop to Move to Root" : "Presets",
+                                    highlighted: isRootDropTargeted
+                                )
+                                ForEach(tree.presets) { entry in
+                                    PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
+                                        .id(SidebarSelection.preset(entry))
+                                }
                             }
-                        } header: {
-                            HStack(spacing: 6) {
-                                Text(isRootDropTargeted ? "Presets — Drop to Move to Root" : "Presets")
-                                    .foregroundStyle(isRootDropTargeted ? Color.accentColor : .secondary)
-                                Spacer()
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
+                            .padding(.bottom, 4)
                             .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(isRootDropTargeted ? Color.accentColor.opacity(0.18) : .clear)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(isRootDropTargeted ? Color.accentColor.opacity(0.14) : .clear)
                             )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(isRootDropTargeted ? Color.accentColor.opacity(0.55) : .clear, lineWidth: 1)
+                            )
+                            .contentShape(Rectangle())
                             .dropDestination(for: String.self) { items, _ in
                                 isRootDropTargeted = false
                                 guard !items.isEmpty else { return false }
-                                DispatchQueue.main.async {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
                                     for id in items {
                                         model.movePreset(byID: id, toSubfolder: nil)
                                     }
@@ -755,28 +880,50 @@ struct ContentView: View {
                                 isRootDropTargeted = targeted
                             }
                         }
-                    }
 
-                    if !tree.subfolders.isEmpty {
-                        Section("Folders") {
-                            ForEach(tree.subfolders) { folder in
-                                FolderDisclosureView(
-                                    folder: folder,
-                                    forceExpand: model.isSearching,
-                                    model: model,
-                                    onPrompt: { promptAction = $0 }
-                                )
+                        if !tree.subfolders.isEmpty {
+                            SidebarSectionHeader(title: "Folders")
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(tree.subfolders) { folder in
+                                    FolderContainerView(
+                                        folder: folder,
+                                        depth: 0,
+                                        forceExpand: model.isSearching,
+                                        model: model,
+                                        onPrompt: { promptAction = $0 }
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if tree.totalPresetCount == 0 && tree.subfolders.isEmpty && !model.isSyncing {
-                        Text(model.isSearching ? "No matching presets" : "Drop .xmp/.cube files here or press ⌘I")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if tree.totalPresetCount == 0 && tree.subfolders.isEmpty && !model.isSyncing {
+                            Text(model.isSearching ? "No matching presets" : "Drop .xmp/.cube files here or press ⌘I")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 14)
+                        }
+
+                        // Empty trailing area also accepts drops to move presets back to root.
+                        Color.clear
+                            .frame(minHeight: 48)
+                            .contentShape(Rectangle())
+                            .dropDestination(for: String.self) { items, _ in
+                                isRootDropTargeted = false
+                                guard !items.isEmpty else { return false }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                                    for id in items {
+                                        model.movePreset(byID: id, toSubfolder: nil)
+                                    }
+                                }
+                                return true
+                            } isTargeted: { targeted in
+                                isRootDropTargeted = targeted
+                            }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
                 }
-                .listStyle(.sidebar)
                 .searchable(text: $model.searchText, placement: .sidebar, prompt: "Filter presets")
                 .overlay {
                     if isSidebarDropTargeted {
@@ -788,18 +935,6 @@ struct ContentView: View {
                 }
                 .onDrop(of: [.fileURL], isTargeted: $isSidebarDropTargeted) { providers in
                     handleDrop(providers: providers, presetsOnly: true)
-                }
-                .dropDestination(for: String.self) { items, _ in
-                    isRootDropTargeted = false
-                    guard !items.isEmpty else { return false }
-                    DispatchQueue.main.async {
-                        for id in items {
-                            model.movePreset(byID: id, toSubfolder: nil)
-                        }
-                    }
-                    return true
-                } isTargeted: { targeted in
-                    isRootDropTargeted = targeted
                 }
                 .onChange(of: model.selection) { _, newSelection in
                     if let newSelection {
