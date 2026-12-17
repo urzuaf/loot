@@ -236,6 +236,13 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
+    @discardableResult
+    func movePreset(byID id: String, toSubfolder subfolder: String?) -> Bool {
+        guard let entry = entries.first(where: { $0.id == id }) else { return false }
+        movePreset(entry, toSubfolder: subfolder)
+        return true
+    }
+
     func trashPreset(_ entry: PresetEntry) {
         do {
             try presetManager.trashPreset(at: entry.sourcePath)
@@ -460,6 +467,7 @@ struct PresetRowView: View {
                 .background(.quaternary, in: Capsule())
         }
         .padding(.vertical, 1)
+        .draggable(entry.id)
         .contextMenu {
             Button {
                 model.toggleFavorite(entry)
@@ -515,6 +523,7 @@ struct FolderDisclosureView: View {
     @ObservedObject var model: LibraryViewModel
     let onPrompt: (NamePromptAction) -> Void
     @State private var isExpanded = true
+    @State private var isDropTargeted = false
 
     var body: some View {
         DisclosureGroup(
@@ -533,12 +542,30 @@ struct FolderDisclosureView: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Label(folder.name, systemImage: "folder")
+                Label(folder.name, systemImage: isDropTargeted ? "folder.fill" : "folder")
                     .font(.subheadline.weight(.medium))
+                    .foregroundStyle(isDropTargeted ? Color.accentColor : .primary)
                 Spacer()
                 Text("\(folder.totalPresetCount)")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isDropTargeted ? Color.accentColor.opacity(0.18) : .clear)
+            )
+            .dropDestination(for: String.self) { items, _ in
+                var moved = false
+                for id in items {
+                    if model.movePreset(byID: id, toSubfolder: folder.id) {
+                        moved = true
+                    }
+                }
+                return moved
+            } isTargeted: { targeted in
+                isDropTargeted = targeted
             }
             .contextMenu {
                 Button {
@@ -609,6 +636,7 @@ struct ContentView: View {
     @StateObject private var model = LibraryViewModel()
     @State private var isDropTargeted = false
     @State private var isSidebarDropTargeted = false
+    @State private var isRootDropTargeted = false
     @State private var showBatchExportSheet = false
     @State private var promptAction: NamePromptAction?
     @State private var keyMonitor = KeyMonitor()
@@ -635,12 +663,35 @@ struct ContentView: View {
                         }
                     }
 
-                    if !tree.presets.isEmpty {
-                        Section("Presets") {
+                    if !tree.presets.isEmpty || !tree.subfolders.isEmpty {
+                        Section {
                             ForEach(tree.presets) { entry in
                                 PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
                                     .tag(SidebarSelection.preset(entry))
                                     .id(SidebarSelection.preset(entry))
+                            }
+                        } header: {
+                            HStack(spacing: 6) {
+                                Text(isRootDropTargeted ? "Presets — Drop to Move to Root" : "Presets")
+                                    .foregroundStyle(isRootDropTargeted ? Color.accentColor : .secondary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(isRootDropTargeted ? Color.accentColor.opacity(0.18) : .clear)
+                            )
+                            .dropDestination(for: String.self) { items, _ in
+                                var moved = false
+                                for id in items {
+                                    if model.movePreset(byID: id, toSubfolder: nil) {
+                                        moved = true
+                                    }
+                                }
+                                return moved
+                            } isTargeted: { targeted in
+                                isRootDropTargeted = targeted
                             }
                         }
                     }
