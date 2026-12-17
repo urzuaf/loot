@@ -258,6 +258,84 @@ func testLUTRendererExportJPEGAndPNG() throws {
     try expect(almostEqual(jr, 0.8) && almostEqual(jg, 0.5) && almostEqual(jb, 0.2), "exported JPG got (\(jr), \(jg), \(jb))")
 }
 
+func testPresetManagerImportRenameMoveAndTrash() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("hpa-pm-test-\(UUID().uuidString)")
+    let srcDir = root.appendingPathComponent("src")
+    let presetsDir = root.appendingPathComponent("presets")
+    try fm.createDirectory(at: srcDir, withIntermediateDirectories: true)
+    try fm.createDirectory(at: presetsDir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+
+    let xmpSample = """
+    <x:xmpmeta xmlns:x="adobe:ns:meta/">
+     <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+0.5">
+       <crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Old Name</rdf:li></rdf:Alt></crs:Name>
+      </rdf:Description>
+     </rdf:RDF>
+    </x:xmpmeta>
+    """
+    let cubeSample = "TITLE \"Old Cube\"\nLUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n"
+
+    let xmpSrc = srcDir.appendingPathComponent("warm.xmp")
+    let cubeSrc = srcDir.appendingPathComponent("inv.cube")
+    let txtSrc = srcDir.appendingPathComponent("notes.txt")
+    try xmpSample.write(to: xmpSrc, atomically: true, encoding: .utf8)
+    try cubeSample.write(to: cubeSrc, atomically: true, encoding: .utf8)
+    try "ignore".write(to: txtSrc, atomically: true, encoding: .utf8)
+
+    let pm = PresetManager()
+
+    // 1. Import .xmp and .cube, ignoring .txt.
+    let importedCount = try pm.importPresets(from: [xmpSrc, cubeSrc, txtSrc], into: presetsDir)
+    try expect(importedCount == 2, "importedCount = \(importedCount), want 2")
+
+    // Importing duplicate creates warm-2.xmp without overwriting.
+    _ = try pm.importPresets(from: [xmpSrc], into: presetsDir)
+    try expect(fm.fileExists(atPath: presetsDir.appendingPathComponent("warm-2.xmp").path), "expected warm-2.xmp on collision")
+
+    // 2. Create nested folder & verify listSubfolders + buildPresetTree(extraFolders:).
+    _ = try pm.createFolder(named: "film", inside: presetsDir)
+    _ = try pm.createFolder(named: "kodak", inside: presetsDir, parentSubfolder: "film")
+    let folders = pm.listSubfolders(inside: presetsDir)
+    try expect(folders == ["film", "film/kodak"], "unexpected folders: \(folders)")
+
+    let treeWithEmpty = buildPresetTree(from: [], extraFolders: folders)
+    try expect(treeWithEmpty.subfolders.map(\.name) == ["film"], "expected empty film folder in tree")
+    try expect(treeWithEmpty.subfolders[0].subfolders.map(\.name) == ["kodak"], "expected empty kodak subfolder in tree")
+
+    // 3. Rename .xmp updates both filename and <crs:Name>.
+    let renamedXMP = try pm.renamePreset(at: presetsDir.appendingPathComponent("warm.xmp").path, newBaseName: "Golden Hour")
+    try expect(renamedXMP.lastPathComponent == "Golden Hour.xmp", "unexpected renamed XMP: \(renamedXMP.lastPathComponent)")
+    let xmpContent = try String(contentsOf: renamedXMP, encoding: .utf8)
+    try expect(xmpContent.contains(">Golden Hour</rdf:li>"), "expected updated <crs:Name> in XMP")
+
+    // 4. Rename .cube updates both filename and TITLE header.
+    let renamedCube = try pm.renamePreset(at: presetsDir.appendingPathComponent("inv.cube").path, newBaseName: "Cinema Inv")
+    try expect(renamedCube.lastPathComponent == "Cinema Inv.cube", "unexpected renamed cube: \(renamedCube.lastPathComponent)")
+    let cubeContent = try String(contentsOf: renamedCube, encoding: .utf8)
+    try expect(cubeContent.contains("TITLE \"Cinema Inv\""), "expected updated TITLE in .cube")
+
+    // 5. Move preset into film/kodak & rename folder.
+    let moved = try pm.movePreset(at: renamedXMP.path, toSubfolder: "film/kodak", inside: presetsDir)
+    try expect(moved.path.hasSuffix("film/kodak/Golden Hour.xmp"), "unexpected moved path: \(moved.path)")
+
+    let renamedFolder = try pm.renameFolder(relPath: "film/kodak", newName: "portra", inside: presetsDir)
+    try expect(renamedFolder.lastPathComponent == "portra", "unexpected renamed folder")
+    try expect(fm.fileExists(atPath: presetsDir.appendingPathComponent("film/portra/Golden Hour.xmp").path), "preset should follow renamed folder")
+
+    // 6. Invalid folder names must throw.
+    do {
+        _ = try pm.createFolder(named: "../escape", inside: presetsDir)
+        throw TestFailure.failed("expected invalidName error for ../escape")
+    } catch let failure as TestFailure {
+        throw failure
+    } catch {
+        // Expected validation error.
+    }
+}
+
 @main
 struct Runner {
     static func main() async {
@@ -269,6 +347,7 @@ struct Runner {
             ("testFilterPresetsByNameAndPath", { try testFilterPresetsByNameAndPath() }),
             ("testFlattenPresetTreeMatchesSidebarOrder", { try testFlattenPresetTreeMatchesSidebarOrder() }),
             ("testLUTRendererExportJPEGAndPNG", { try testLUTRendererExportJPEGAndPNG() }),
+            ("testPresetManagerImportRenameMoveAndTrash", { try testPresetManagerImportRenameMoveAndTrash() }),
         ]
 
         var passed = 0

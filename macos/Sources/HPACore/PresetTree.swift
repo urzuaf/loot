@@ -46,20 +46,15 @@ private final class MutableFolderNode {
     }
 }
 
-/// Builds a deterministic, alphabetically sorted folder hierarchy from flat preset entries.
-public func buildPresetTree(from entries: [PresetEntry]) -> PresetFolderNode {
+/// Builds a deterministic, alphabetically sorted folder hierarchy from flat preset entries
+/// and optional empty relative folder paths (e.g. `["film", "film/kodak"]`).
+public func buildPresetTree(from entries: [PresetEntry], extraFolders: [String] = []) -> PresetFolderNode {
     let root = MutableFolderNode(id: "", name: "")
 
-    for entry in entries {
-        let parts = entry.relPath.split(separator: "/").map(String.init)
-        guard parts.count > 1 else {
-            root.presets.append(entry)
-            continue
-        }
-
+    func ensureFolderPath(_ folderParts: [String]) -> MutableFolderNode {
         var current = root
         var prefix = ""
-        for folderName in parts.dropLast() {
+        for folderName in folderParts where !folderName.isEmpty {
             prefix = prefix.isEmpty ? folderName : "\(prefix)/\(folderName)"
             if let existing = current.children[folderName] {
                 current = existing
@@ -69,7 +64,22 @@ public func buildPresetTree(from entries: [PresetEntry]) -> PresetFolderNode {
                 current = node
             }
         }
-        current.presets.append(entry)
+        return current
+    }
+
+    for folderPath in extraFolders {
+        let parts = folderPath.split(separator: "/").map(String.init)
+        _ = ensureFolderPath(parts)
+    }
+
+    for entry in entries {
+        let parts = entry.relPath.split(separator: "/").map(String.init)
+        guard parts.count > 1 else {
+            root.presets.append(entry)
+            continue
+        }
+        let target = ensureFolderPath(Array(parts.dropLast()))
+        target.presets.append(entry)
     }
 
     return root.freeze()
