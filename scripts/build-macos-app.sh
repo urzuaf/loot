@@ -25,8 +25,8 @@ if [[ -n "${SWIFT_BUILD_EXTRA_FLAGS:-}" ]]; then
     # shellcheck disable=SC2206
     SWIFT_FLAGS=($SWIFT_BUILD_EXTRA_FLAGS)
 fi
-swift build --package-path "$ROOT_DIR/macos" -c release --product Loot "${SWIFT_FLAGS[@]}"
-SWIFT_BIN_DIR="$(swift build --package-path "$ROOT_DIR/macos" -c release --show-bin-path "${SWIFT_FLAGS[@]}")"
+swift build --package-path "$ROOT_DIR/macos" -c release --product Loot ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
+SWIFT_BIN_DIR="$(swift build --package-path "$ROOT_DIR/macos" -c release --show-bin-path ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"})"
 cp "$SWIFT_BIN_DIR/Loot" "$MACOS_DIR/Loot"
 chmod +x "$MACOS_DIR/Loot"
 
