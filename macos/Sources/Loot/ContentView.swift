@@ -649,6 +649,7 @@ struct PresetRowView: View {
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .onTapGesture {
+            NSApp.keyWindow?.makeFirstResponder(nil)
             model.selection = .preset(entry)
         }
         .gesture(
@@ -905,7 +906,10 @@ struct ContentView: View {
                                 .fill(originalSelected ? Color.accentColor : .clear)
                         )
                         .contentShape(Rectangle())
-                        .onTapGesture { model.selection = .original }
+                        .onTapGesture {
+                            NSApp.keyWindow?.makeFirstResponder(nil)
+                            model.selection = .original
+                        }
                         .id(SidebarSelection.original)
 
                         if !favs.isEmpty {
