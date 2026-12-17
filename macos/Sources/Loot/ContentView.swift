@@ -83,11 +83,23 @@ final class SidebarDragState: ObservableObject {
 
 enum SidebarSelection: Hashable {
     case original
+    case favorite(PresetEntry)
     case preset(PresetEntry)
 
+    var presetEntry: PresetEntry? {
+        switch self {
+        case .original: return nil
+        case .favorite(let entry), .preset(let entry): return entry
+        }
+    }
+
     var presetID: String? {
-        if case .preset(let entry) = self { return entry.id }
-        return nil
+        presetEntry?.id
+    }
+
+    var isFavoriteSection: Bool {
+        if case .favorite = self { return true }
+        return false
     }
 }
 
@@ -99,9 +111,9 @@ final class LibraryViewModel: ObservableObject {
     @Published var searchText: String = ""
     @Published var selection: SidebarSelection? = .original {
         didSet {
-            // Skip GPU re-render when the same LUT is still active (e.g. moved to another folder).
-            if case .preset(let oldE) = oldValue,
-               case .preset(let newE) = selection,
+            // Skip GPU re-render when the same LUT is still active (e.g. moved or un-starred).
+            if let oldE = oldValue?.presetEntry,
+               let newE = selection?.presetEntry,
                oldE.id == newE.id,
                oldE.rgba32fPath == newE.rgba32fPath {
                 return
@@ -174,16 +186,20 @@ final class LibraryViewModel: ObservableObject {
     }
 
     var activePreset: PresetEntry? {
-        if case .preset(let entry) = selection { return entry }
-        return nil
+        selection?.presetEntry
     }
 
     var activePresetName: String {
         activePreset?.name ?? "Original"
     }
 
-    func isSelected(_ entry: PresetEntry) -> Bool {
-        selection?.presetID == entry.id
+    func isSelected(_ entry: PresetEntry, inFavorites: Bool) -> Bool {
+        guard let selection else { return false }
+        switch selection {
+        case .favorite(let sel): return inFavorites && sel.id == entry.id
+        case .preset(let sel): return !inFavorites && sel.id == entry.id
+        case .original: return false
+        }
     }
 
     func isFavorite(_ entry: PresetEntry) -> Bool {
@@ -193,15 +209,22 @@ final class LibraryViewModel: ObservableObject {
     func toggleFavorite(_ entry: PresetEntry) {
         favoritesStore.toggle(entry.relPath)
         favorites = favoritesStore.all()
+        if case .favorite(let sel) = selection, sel.id == entry.id, !favorites.contains(entry.relPath) {
+            selection = .preset(entry)
+        }
     }
 
     func stepSelection(delta: Int) {
-        let ordered: [SidebarSelection] = [.original] + flattenPresetTree(filteredTree).map { .preset($0) }
+        let ordered: [SidebarSelection] =
+            [.original]
+            + favoriteEntries.map { .favorite($0) }
+            + flattenPresetTree(filteredTree).map { .preset($0) }
         guard !ordered.isEmpty else { return }
         let currentIndex = selection.flatMap { cur in
             ordered.firstIndex { item in
                 switch (cur, item) {
                 case (.original, .original): return true
+                case (.favorite(let a), .favorite(let b)): return a.id == b.id
                 case (.preset(let a), .preset(let b)): return a.id == b.id
                 default: return false
                 }
@@ -242,12 +265,13 @@ final class LibraryViewModel: ObservableObject {
             subfolders = presetManager.listSubfolders(inside: URL(fileURLWithPath: payload.presetsDir, isDirectory: true))
             favorites = favoritesStore.all()
 
+            let wasFavSection = selection?.isFavoriteSection ?? false
             if let targetRel = selectingRelPath,
                let matched = entries.first(where: { $0.relPath == targetRel }) {
-                selection = .preset(matched)
-            } else if case .preset(let current) = selection {
+                selection = (wasFavSection && favorites.contains(matched.relPath)) ? .favorite(matched) : .preset(matched)
+            } else if let current = selection?.presetEntry {
                 if let updated = entries.first(where: { $0.id == current.id || $0.relPath == current.relPath }) {
-                    selection = .preset(updated)
+                    selection = (wasFavSection && favorites.contains(updated.relPath)) ? .favorite(updated) : .preset(updated)
                 } else {
                     selection = .original
                 }
@@ -364,7 +388,7 @@ final class LibraryViewModel: ObservableObject {
                 entries[idx] = movedEntry
             }
             if wasSelected {
-                selection = .preset(movedEntry)
+                selection = (selection?.isFavoriteSection == true) ? .favorite(movedEntry) : .preset(movedEntry)
             }
             favoritesStore.rename(from: entry.relPath, to: newRel)
             favorites = favoritesStore.all()
@@ -549,7 +573,7 @@ final class LibraryViewModel: ObservableObject {
         }
 
         switch selection {
-        case .preset(let entry):
+        case .preset(let entry), .favorite(let entry):
             do {
                 let lutData = try renderer.loadLUTData(for: entry)
                 let graded = renderer.applyLUT(
@@ -592,6 +616,7 @@ struct SidebarSectionHeader: View {
 
 struct PresetRowView: View {
     let entry: PresetEntry
+    var inFavorites: Bool = false
     @ObservedObject var model: LibraryViewModel
     @ObservedObject var dragState: SidebarDragState
     let onPrompt: (NamePromptAction) -> Void
@@ -599,7 +624,7 @@ struct PresetRowView: View {
     @GestureState private var isDraggingGesture = false
 
     var body: some View {
-        let selected = model.isSelected(entry)
+        let selected = model.isSelected(entry, inFavorites: inFavorites)
         let fav = model.isFavorite(entry)
         let isBeingDragged = dragState.draggedEntry?.id == entry.id
 
@@ -650,7 +675,7 @@ struct PresetRowView: View {
         .onHover { isHovered = $0 }
         .onTapGesture {
             NSApp.keyWindow?.makeFirstResponder(nil)
-            model.selection = .preset(entry)
+            model.selection = inFavorites ? .favorite(entry) : .preset(entry)
         }
         .gesture(
             DragGesture(minimumDistance: 6, coordinateSpace: .named("sidebarContent"))
@@ -966,7 +991,8 @@ struct ContentView: View {
                             SidebarSectionHeader(title: "Favorites")
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(favs) { entry in
-                                    PresetRowView(entry: entry, model: model, dragState: dragState, onPrompt: { promptAction = $0 })
+                                    PresetRowView(entry: entry, inFavorites: true, model: model, dragState: dragState, onPrompt: { promptAction = $0 })
+                                        .id(SidebarSelection.favorite(entry))
                                 }
                             }
                         }
@@ -1222,7 +1248,7 @@ struct ContentView: View {
                     Divider()
                         .frame(height: 12)
 
-                    if case .preset(let entry) = model.selection {
+                    if let entry = model.activePreset {
                         Label(entry.name, systemImage: "sparkles")
                             .lineLimit(1)
 
