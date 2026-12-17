@@ -432,8 +432,10 @@ final class LibraryViewModel: ObservableObject {
 
 struct PresetRowView: View {
     let entry: PresetEntry
+    let folderID: String?
     @ObservedObject var model: LibraryViewModel
     let onPrompt: (NamePromptAction) -> Void
+    @State private var isDropTargeted = false
 
     var body: some View {
         let fav = model.isFavorite(entry)
@@ -466,8 +468,49 @@ struct PresetRowView: View {
                 .padding(.vertical, 1.5)
                 .background(.quaternary, in: Capsule())
         }
-        .padding(.vertical, 1)
-        .draggable(entry.id)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isDropTargeted ? Color.accentColor.opacity(0.18) : .clear)
+        )
+        .draggable(entry.id) {
+            HStack(spacing: 8) {
+                Image(systemName: entry.format == "cube" ? "cube" : "slider.horizontal.3")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(entry.name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(entry.format.uppercased())
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(.quaternary, in: Capsule())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
+            )
+        }
+        .dropDestination(for: String.self) { items, _ in
+            var moved = false
+            for id in items where id != entry.id {
+                if model.movePreset(byID: id, toSubfolder: folderID) {
+                    moved = true
+                }
+            }
+            return moved
+        } isTargeted: { targeted in
+            isDropTargeted = targeted
+        }
         .contextMenu {
             Button {
                 model.toggleFavorite(entry)
@@ -536,7 +579,7 @@ struct FolderDisclosureView: View {
                 FolderDisclosureView(folder: sub, forceExpand: forceExpand, model: model, onPrompt: onPrompt)
             }
             ForEach(folder.presets) { entry in
-                PresetRowView(entry: entry, model: model, onPrompt: onPrompt)
+                PresetRowView(entry: entry, folderID: folder.id, model: model, onPrompt: onPrompt)
                     .tag(SidebarSelection.preset(entry))
                     .id(SidebarSelection.preset(entry))
             }
@@ -550,6 +593,8 @@ struct FolderDisclosureView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
             .background(
@@ -657,7 +702,7 @@ struct ContentView: View {
                     if !favs.isEmpty {
                         Section("Favorites") {
                             ForEach(favs) { entry in
-                                PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
+                                PresetRowView(entry: entry, folderID: nil, model: model, onPrompt: { promptAction = $0 })
                                     .tag(SidebarSelection.preset(entry))
                             }
                         }
@@ -666,7 +711,7 @@ struct ContentView: View {
                     if !tree.presets.isEmpty || !tree.subfolders.isEmpty {
                         Section {
                             ForEach(tree.presets) { entry in
-                                PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
+                                PresetRowView(entry: entry, folderID: nil, model: model, onPrompt: { promptAction = $0 })
                                     .tag(SidebarSelection.preset(entry))
                                     .id(SidebarSelection.preset(entry))
                             }
@@ -676,6 +721,8 @@ struct ContentView: View {
                                     .foregroundStyle(isRootDropTargeted ? Color.accentColor : .secondary)
                                 Spacer()
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                             .padding(.horizontal, 4)
                             .padding(.vertical, 2)
                             .background(
