@@ -4,6 +4,83 @@ import HPACore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum SidebarDropTarget: Hashable, Sendable {
+    case root
+    case folder(String)
+}
+
+struct DropTargetRegion: Equatable, Sendable {
+    let target: SidebarDropTarget
+    let frame: CGRect
+}
+
+private struct DropTargetRegionsKey: PreferenceKey {
+    static let defaultValue: [DropTargetRegion] = []
+    static func reduce(value: inout [DropTargetRegion], nextValue: () -> [DropTargetRegion]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+private extension View {
+    func sidebarDropRegion(_ target: SidebarDropTarget) -> some View {
+        background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: DropTargetRegionsKey.self,
+                    value: [DropTargetRegion(target: target, frame: geo.frame(in: .named("sidebarContent")))]
+                )
+            }
+        )
+    }
+}
+
+/// Pure in-sidebar drag state driven by SwiftUI DragGesture (avoids AppKit NSDraggingSession
+/// mouse-up stalls on macOS while preserving pixel-accurate folder/root drop regions).
+@MainActor
+final class SidebarDragState: ObservableObject {
+    @Published var draggedEntry: PresetEntry?
+    @Published var location: CGPoint = .zero
+    @Published var hoveredTarget: SidebarDropTarget?
+    var regions: [DropTargetRegion] = []
+
+    func update(entry: PresetEntry, at point: CGPoint) {
+        if draggedEntry?.id != entry.id {
+            draggedEntry = entry
+        }
+        location = point
+        hoveredTarget = resolveTarget(at: point, for: entry)
+    }
+
+    func finish(at point: CGPoint, for entry: PresetEntry) -> SidebarDropTarget? {
+        let target = resolveTarget(at: point, for: entry)
+        draggedEntry = nil
+        hoveredTarget = nil
+        return target
+    }
+
+    func cancel() {
+        draggedEntry = nil
+        hoveredTarget = nil
+    }
+
+    private func resolveTarget(at point: CGPoint, for entry: PresetEntry) -> SidebarDropTarget? {
+        // Pick the smallest (innermost) container rect under the cursor.
+        let matching = regions
+            .filter { $0.frame.contains(point) }
+            .min { ($0.frame.width * $0.frame.height) < ($1.frame.width * $1.frame.height) }
+
+        guard let target = matching?.target else { return nil }
+        if target == currentTarget(for: entry) { return nil }
+        return target
+    }
+
+    private func currentTarget(for entry: PresetEntry) -> SidebarDropTarget {
+        let parts = entry.relPath.split(separator: "/")
+        if parts.count <= 1 { return .root }
+        return .folder(parts.dropLast().joined(separator: "/"))
+    }
+}
+
 enum SidebarSelection: Hashable {
     case original
     case preset(PresetEntry)
@@ -516,12 +593,15 @@ struct SidebarSectionHeader: View {
 struct PresetRowView: View {
     let entry: PresetEntry
     @ObservedObject var model: LibraryViewModel
+    @ObservedObject var dragState: SidebarDragState
     let onPrompt: (NamePromptAction) -> Void
     @State private var isHovered = false
+    @GestureState private var isDraggingGesture = false
 
     var body: some View {
         let selected = model.isSelected(entry)
         let fav = model.isFavorite(entry)
+        let isBeingDragged = dragState.draggedEntry?.id == entry.id
 
         HStack(spacing: 6) {
             Image(systemName: entry.format == "cube" ? "cube" : "slider.horizontal.3")
@@ -565,34 +645,35 @@ struct PresetRowView: View {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(selected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.06) : .clear))
         )
+        .opacity(isBeingDragged ? 0.35 : 1.0)
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .onTapGesture {
             model.selection = .preset(entry)
         }
-        .draggable(entry.id) {
-            HStack(spacing: 8) {
-                Image(systemName: entry.format == "cube" ? "cube" : "slider.horizontal.3")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(entry.name)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(entry.format.uppercased())
-                    .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(.quaternary, in: Capsule())
+        .gesture(
+            DragGesture(minimumDistance: 6, coordinateSpace: .named("sidebarContent"))
+                .updating($isDraggingGesture) { _, state, _ in
+                    state = true
+                }
+                .onChanged { value in
+                    dragState.update(entry: entry, at: value.location)
+                }
+                .onEnded { value in
+                    if let target = dragState.finish(at: value.location, for: entry) {
+                        switch target {
+                        case .root:
+                            model.movePreset(entry, toSubfolder: nil)
+                        case .folder(let folderID):
+                            model.movePreset(entry, toSubfolder: folderID)
+                        }
+                    }
+                }
+        )
+        .onChange(of: isDraggingGesture) { _, active in
+            if !active && dragState.draggedEntry?.id == entry.id {
+                dragState.cancel()
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
-            )
         }
         .contextMenu {
             Button {
@@ -650,11 +731,12 @@ struct FolderContainerView: View {
     let depth: Int
     let forceExpand: Bool
     @ObservedObject var model: LibraryViewModel
+    @ObservedObject var dragState: SidebarDragState
     let onPrompt: (NamePromptAction) -> Void
     @State private var isExpanded = true
-    @State private var isDropTargeted = false
 
     private var expanded: Bool { forceExpand || isExpanded }
+    private var isDropTargeted: Bool { dragState.hoveredTarget == .folder(folder.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -726,11 +808,12 @@ struct FolderContainerView: View {
                             depth: depth + 1,
                             forceExpand: forceExpand,
                             model: model,
+                            dragState: dragState,
                             onPrompt: onPrompt
                         )
                     }
                     ForEach(folder.presets) { entry in
-                        PresetRowView(entry: entry, model: model, onPrompt: onPrompt)
+                        PresetRowView(entry: entry, model: model, dragState: dragState, onPrompt: onPrompt)
                             .id(SidebarSelection.preset(entry))
                     }
                 }
@@ -746,20 +829,7 @@ struct FolderContainerView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(isDropTargeted ? Color.accentColor.opacity(0.55) : .clear, lineWidth: 1)
         )
-        .contentShape(Rectangle())
-        .dropDestination(for: String.self) { items, _ in
-            isDropTargeted = false
-            guard !items.isEmpty else { return false }
-            let targetFolder = folder.id
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                for id in items {
-                    model.movePreset(byID: id, toSubfolder: targetFolder)
-                }
-            }
-            return true
-        } isTargeted: { targeted in
-            isDropTargeted = targeted
-        }
+        .sidebarDropRegion(.folder(folder.id))
     }
 }
 
@@ -799,12 +869,14 @@ struct CanvasImageCard: View {
 
 struct ContentView: View {
     @StateObject private var model = LibraryViewModel()
+    @StateObject private var dragState = SidebarDragState()
     @State private var isDropTargeted = false
     @State private var isSidebarDropTargeted = false
-    @State private var isRootDropTargeted = false
     @State private var showBatchExportSheet = false
     @State private var promptAction: NamePromptAction?
     @State private var keyMonitor = KeyMonitor()
+
+    private var isRootDropTargeted: Bool { dragState.hoveredTarget == .root }
 
     var body: some View {
         let tree = model.filteredTree
@@ -840,7 +912,7 @@ struct ContentView: View {
                             SidebarSectionHeader(title: "Favorites")
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(favs) { entry in
-                                    PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
+                                    PresetRowView(entry: entry, model: model, dragState: dragState, onPrompt: { promptAction = $0 })
                                 }
                             }
                         }
@@ -853,7 +925,7 @@ struct ContentView: View {
                                     highlighted: isRootDropTargeted
                                 )
                                 ForEach(tree.presets) { entry in
-                                    PresetRowView(entry: entry, model: model, onPrompt: { promptAction = $0 })
+                                    PresetRowView(entry: entry, model: model, dragState: dragState, onPrompt: { promptAction = $0 })
                                         .id(SidebarSelection.preset(entry))
                                 }
                             }
@@ -866,19 +938,7 @@ struct ContentView: View {
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .strokeBorder(isRootDropTargeted ? Color.accentColor.opacity(0.55) : .clear, lineWidth: 1)
                             )
-                            .contentShape(Rectangle())
-                            .dropDestination(for: String.self) { items, _ in
-                                isRootDropTargeted = false
-                                guard !items.isEmpty else { return false }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                                    for id in items {
-                                        model.movePreset(byID: id, toSubfolder: nil)
-                                    }
-                                }
-                                return true
-                            } isTargeted: { targeted in
-                                isRootDropTargeted = targeted
-                            }
+                            .sidebarDropRegion(.root)
                         }
 
                         if !tree.subfolders.isEmpty {
@@ -890,6 +950,7 @@ struct ContentView: View {
                                         depth: 0,
                                         forceExpand: model.isSearching,
                                         model: model,
+                                        dragState: dragState,
                                         onPrompt: { promptAction = $0 }
                                     )
                                 }
@@ -907,22 +968,44 @@ struct ContentView: View {
                         // Empty trailing area also accepts drops to move presets back to root.
                         Color.clear
                             .frame(minHeight: 48)
-                            .contentShape(Rectangle())
-                            .dropDestination(for: String.self) { items, _ in
-                                isRootDropTargeted = false
-                                guard !items.isEmpty else { return false }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                                    for id in items {
-                                        model.movePreset(byID: id, toSubfolder: nil)
-                                    }
-                                }
-                                return true
-                            } isTargeted: { targeted in
-                                isRootDropTargeted = targeted
-                            }
+                            .sidebarDropRegion(.root)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 8)
+                    .coordinateSpace(name: "sidebarContent")
+                    .onPreferenceChange(DropTargetRegionsKey.self) { regions in
+                        dragState.regions = regions
+                    }
+                    .overlay(alignment: .topLeading) {
+                        if let dragged = dragState.draggedEntry {
+                            HStack(spacing: 8) {
+                                Image(systemName: dragged.format == "cube" ? "cube" : "slider.horizontal.3")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(dragged.name)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(dragged.format.uppercased())
+                                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.22), lineWidth: 0.75)
+                            )
+                            .shadow(color: .black.opacity(0.28), radius: 12, y: 6)
+                            .fixedSize()
+                            .position(x: dragState.location.x, y: dragState.location.y - 14)
+                            .allowsHitTesting(false)
+                        }
+                    }
                 }
                 .searchable(text: $model.searchText, placement: .sidebar, prompt: "Filter presets")
                 .overlay {
