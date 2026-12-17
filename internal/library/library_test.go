@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"hpa/internal/color"
-	"hpa/internal/lut"
+	"loot/internal/color"
+	"loot/internal/lut"
 )
 
 func sampleXMP(name string, exposure float32) string {

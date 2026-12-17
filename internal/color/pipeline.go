@@ -1,6 +1,6 @@
 package color
 
-import "hpa/internal/preset"
+import "loot/internal/preset"
 
 // BuildPipeline returns a sRGB -> sRGB color transform function configured
 // from the given Preset. Passing nil returns an identity transform.

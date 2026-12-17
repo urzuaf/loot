@@ -2,9 +2,9 @@ package meta
 
 const (
 	// AppName is the CLI and application identifier.
-	AppName = "hpa"
+	AppName = "loot"
 
-	// AppVersion is the current release version of hpa.
+	// AppVersion is the current release version of loot.
 	AppVersion = "0.1.0-dev"
 
 	// EngineVersion identifies the color pipeline math version.

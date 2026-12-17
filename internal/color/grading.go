@@ -3,7 +3,7 @@ package color
 import (
 	"math"
 
-	"hpa/internal/preset"
+	"loot/internal/preset"
 )
 
 // softLightChannel blends base with blend in [0, 1] using the Pegtop soft-light formula,

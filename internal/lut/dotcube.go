@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"hpa/internal/color"
+	"loot/internal/color"
 )
 
 // ParseDotCube parses a standard Adobe .cube 3D LUT from r (B -> G -> R order).

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"hpa/internal/color"
+	"loot/internal/color"
 )
 
 type Cube struct {

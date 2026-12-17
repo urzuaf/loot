@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"sync"
 
-	"hpa/internal/color"
+	"loot/internal/color"
 )
 
 func clamp01(v float32) float32 {

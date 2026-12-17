@@ -5,7 +5,7 @@ import (
 	stdcolor "image/color"
 	"testing"
 
-	"hpa/internal/color"
+	"loot/internal/color"
 )
 
 func TestCubeSample_IdentityAndInverse(t *testing.T) {

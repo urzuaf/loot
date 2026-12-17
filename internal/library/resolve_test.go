@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"hpa/internal/color"
-	"hpa/internal/lut"
+	"loot/internal/color"
+	"loot/internal/lut"
 )
 
 func TestResolvePreset_DirectFiles(t *testing.T) {

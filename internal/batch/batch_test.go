@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"hpa/internal/color"
-	"hpa/internal/lut"
+	"loot/internal/color"
+	"loot/internal/lut"
 )
 
 func writeSolidPNG(t *testing.T, path string, c stdcolor.RGBA) {

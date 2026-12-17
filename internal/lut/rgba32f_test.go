@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"hpa/internal/color"
+	"loot/internal/color"
 )
 
 func TestRGBA32F_RoundTripBitExact(t *testing.T) {

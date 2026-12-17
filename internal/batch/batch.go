@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"hpa/internal/lut"
+	"loot/internal/lut"
 )
 
 // Options configures single-file or directory batch LUT application.

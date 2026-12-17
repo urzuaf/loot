@@ -1,6 +1,6 @@
 package color
 
-import "hpa/internal/preset"
+import "loot/internal/preset"
 
 // ApplyGrayscale converts an sRGB color to Black & White when enabled,
 // computing physically accurate linear Rec. 709 luminance before encoding back

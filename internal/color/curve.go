@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"hpa/internal/preset"
+	"loot/internal/preset"
 )
 
 // ToneCurve evaluates a monotonic cubic Hermite spline (Fritsch-Carlson)

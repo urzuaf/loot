@@ -7,7 +7,7 @@ import (
 	"math"
 	"os"
 
-	"hpa/internal/color"
+	"loot/internal/color"
 )
 
 const bytesPerRGBA32FPoint = 16 // 4 * float32 (R, G, B, 1.0)

@@ -3,7 +3,7 @@ package color
 import (
 	"testing"
 
-	"hpa/internal/preset"
+	"loot/internal/preset"
 )
 
 func TestRGBHSLRoundTrip(t *testing.T) {

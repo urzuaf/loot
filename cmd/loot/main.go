@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"hpa/internal/batch"
-	"hpa/internal/color"
-	"hpa/internal/library"
-	"hpa/internal/lut"
-	"hpa/internal/meta"
-	"hpa/internal/preset"
+	"loot/internal/batch"
+	"loot/internal/color"
+	"loot/internal/library"
+	"loot/internal/lut"
+	"loot/internal/meta"
+	"loot/internal/preset"
 )
 
 func main() {
@@ -52,7 +52,7 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Fprintf(os.Stderr, "%s %s — Humble Preset Applicator\n", meta.AppName, meta.AppVersion)
+	fmt.Fprintf(os.Stderr, "%s %s — 3D LUT & Preset Engine\n", meta.AppName, meta.AppVersion)
 	fmt.Fprintf(os.Stderr, "Usage: %s <command> [flags]\n\n", meta.AppName)
 	fmt.Fprintln(os.Stderr, "Commands:")
 	fmt.Fprintln(os.Stderr, "  apply    Apply a preset (.xmp/.cube/name) to a photo or folder")

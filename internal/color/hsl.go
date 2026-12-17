@@ -3,7 +3,7 @@ package color
 import (
 	"math"
 
-	"hpa/internal/preset"
+	"loot/internal/preset"
 )
 
 // HSL represents a color in Hue [0, 360), Saturation [0, 1], Lightness [0, 1].

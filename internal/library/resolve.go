@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"hpa/internal/color"
-	"hpa/internal/lut"
-	"hpa/internal/meta"
-	"hpa/internal/preset"
+	"loot/internal/color"
+	"loot/internal/lut"
+	"loot/internal/meta"
+	"loot/internal/preset"
 )
 
 // ResolvedPreset holds a ready-to-apply 3D LUT resolved from a file path or library entry.

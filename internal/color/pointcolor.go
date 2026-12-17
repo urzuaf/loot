@@ -3,7 +3,7 @@ package color
 import (
 	"math"
 
-	"hpa/internal/preset"
+	"loot/internal/preset"
 )
 
 func hueDistanceDeg(a, b float64) float64 {

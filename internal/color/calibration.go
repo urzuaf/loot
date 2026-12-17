@@ -3,7 +3,7 @@ package color
 import (
 	"math"
 
-	"hpa/internal/preset"
+	"loot/internal/preset"
 )
 
 // ApplyShadowTint shifts the green <-> magenta tint specifically in the shadows

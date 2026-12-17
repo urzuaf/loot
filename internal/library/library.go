@@ -12,14 +12,14 @@ import (
 	"sort"
 	"strings"
 
-	"hpa/internal/color"
-	"hpa/internal/lut"
-	"hpa/internal/meta"
-	"hpa/internal/preset"
+	"loot/internal/color"
+	"loot/internal/lut"
+	"loot/internal/meta"
+	"loot/internal/preset"
 )
 
 // DefaultDirs returns the default user-level presets and cache directories
-// under the user's home directory (~/.hpa/presets and ~/.hpa/cache).
+// under the user's home directory (~/.loot/presets and ~/.loot/cache).
 func DefaultDirs() (presetsDir, cacheDir string, err error) {
 	home, err := os.UserHomeDir()
 	if err != nil {

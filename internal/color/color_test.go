@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"hpa/internal/preset"
+	"loot/internal/preset"
 )
 
 func almostEqual(a, b, eps float32) bool {

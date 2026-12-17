@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"hpa/internal/color"
+	"loot/internal/color"
 )
 
 func almostEqualRGB(a, b color.RGB, eps float32) bool {
