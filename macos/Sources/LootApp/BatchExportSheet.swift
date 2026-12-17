@@ -1,11 +1,11 @@
 import AppKit
-import HPACore
+import LootCore
 import SwiftUI
 
 struct BatchExportSheet: View {
     let preset: PresetEntry
     let intensity: Double
-    let bridge: HPABridge
+    let bridge: LootBridge
 
     @Environment(\.dismiss) private var dismiss
     @State private var inputDir: URL?

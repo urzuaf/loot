@@ -1,7 +1,7 @@
 import CoreGraphics
 import CoreImage
 import Foundation
-import HPACore
+import LootCore
 
 enum TestFailure: Error, CustomStringConvertible {
     case failed(String)
@@ -23,8 +23,8 @@ func testDecodeSyncPayloadJSON() throws {
     {
       "app_version": "0.1.0-dev",
       "engine_version": "0.17.0",
-      "presets_dir": "/Users/test/.hpa/presets",
-      "cache_dir": "/Users/test/.hpa/cache",
+      "presets_dir": "/Users/test/.loot/presets",
+      "cache_dir": "/Users/test/.loot/cache",
       "generated": 1,
       "cached": 2,
       "removed": 0,
@@ -37,9 +37,9 @@ func testDecodeSyncPayloadJSON() throws {
           "name": "Warm Sunset",
           "format": "xmp",
           "rel_path": "film/warm.xmp",
-          "source_path": "/Users/test/.hpa/presets/film/warm.xmp",
-          "cube_path": "/Users/test/.hpa/cache/abc123.cube",
-          "rgba32f_path": "/Users/test/.hpa/cache/abc123.rgba32f",
+          "source_path": "/Users/test/.loot/presets/film/warm.xmp",
+          "cube_path": "/Users/test/.loot/cache/abc123.cube",
+          "rgba32f_path": "/Users/test/.loot/cache/abc123.rgba32f",
           "lut_size": 33
         }
       ]
@@ -58,7 +58,7 @@ func testDecodeSyncPayloadJSON() throws {
     try expect(entry.name == "Warm Sunset", "unexpected name")
     try expect(entry.format == "xmp", "unexpected format")
     try expect(entry.relPath == "film/warm.xmp", "unexpected relPath")
-    try expect(entry.rgba32fPath == "/Users/test/.hpa/cache/abc123.rgba32f", "unexpected rgba32fPath")
+    try expect(entry.rgba32fPath == "/Users/test/.loot/cache/abc123.rgba32f", "unexpected rgba32fPath")
     try expect(entry.lutSize == 33, "unexpected lutSize")
 }
 
@@ -81,7 +81,7 @@ func testBuildPresetTreeGroupsAndSortsFolders() throws {
 }
 
 func testBridgeFailsCleanlyOnInvalidBinary() async throws {
-    let bridge = HPABridge(binaryURL: URL(fileURLWithPath: "/nonexistent/hpa-binary"))
+    let bridge = LootBridge(binaryURL: URL(fileURLWithPath: "/nonexistent/loot-binary"))
     do {
         _ = try await bridge.sync()
         throw TestFailure.failed("expected sync() to throw for nonexistent binary")
@@ -213,7 +213,7 @@ func testFlattenPresetTreeMatchesSidebarOrder() throws {
 
 func testLUTRendererExportJPEGAndPNG() throws {
     let renderer = LUTRenderer()
-    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("hpa-export-test-\(UUID().uuidString)")
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("loot-export-test-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tmpDir) }
 
@@ -260,7 +260,7 @@ func testLUTRendererExportJPEGAndPNG() throws {
 
 func testPresetManagerImportRenameMoveAndTrash() throws {
     let fm = FileManager.default
-    let root = fm.temporaryDirectory.appendingPathComponent("hpa-pm-test-\(UUID().uuidString)")
+    let root = fm.temporaryDirectory.appendingPathComponent("loot-pm-test-\(UUID().uuidString)")
     let srcDir = root.appendingPathComponent("src")
     let presetsDir = root.appendingPathComponent("presets")
     try fm.createDirectory(at: srcDir, withIntermediateDirectories: true)
@@ -337,7 +337,7 @@ func testPresetManagerImportRenameMoveAndTrash() throws {
 }
 
 func testFavoritesStorePersistenceAndRename() throws {
-    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("hpa-fav-test-\(UUID().uuidString)")
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("loot-fav-test-\(UUID().uuidString)")
     let favURL = tmpDir.appendingPathComponent("favorites.json")
     defer { try? FileManager.default.removeItem(at: tmpDir) }
 
@@ -390,6 +390,6 @@ struct Runner {
                 exit(1)
             }
         }
-        print("All \(passed) HPACore tests passed.")
+        print("All \(passed) LootCore tests passed.")
     }
 }

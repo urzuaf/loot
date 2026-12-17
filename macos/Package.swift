@@ -3,25 +3,25 @@
 import PackageDescription
 
 let package = Package(
-    name: "HPA",
+    name: "Loot",
     platforms: [
         .macOS(.v14),
     ],
     products: [
-        .library(name: "HPACore", targets: ["HPACore"]),
-        .executable(name: "HPAApp", targets: ["HPAApp"]),
+        .library(name: "LootCore", targets: ["LootCore"]),
+        .executable(name: "LootApp", targets: ["LootApp"]),
     ],
     targets: [
         .target(
-            name: "HPACore"
+            name: "LootCore"
         ),
         .executableTarget(
-            name: "HPAApp",
-            dependencies: ["HPACore"]
+            name: "LootApp",
+            dependencies: ["LootCore"]
         ),
         .executableTarget(
-            name: "HPACoreTests",
-            dependencies: ["HPACore"]
+            name: "LootCoreTests",
+            dependencies: ["LootCore"]
         ),
     ]
 )

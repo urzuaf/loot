@@ -84,7 +84,7 @@ public struct PresetManager: Sendable {
             try fm.moveItem(at: srcURL, to: destURL)
         }
 
-        // Update embedded display name so `hpa sync` picks up the new name.
+        // Update embedded display name so `loot sync` picks up the new name.
         let extLower = ext.lowercased()
         if extLower == "xmp" {
             updateXMPName(at: destURL, newName: newBase)

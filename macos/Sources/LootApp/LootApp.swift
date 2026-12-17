@@ -1,13 +1,13 @@
 import AppKit
-import HPACore
+import LootCore
 import SwiftUI
 
 @main
-struct HPAApp: App {
+struct LootApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("Loot") {
             ContentView()
                 .frame(minWidth: 900, minHeight: 580)
                 .background(WindowAppearanceAccessor())

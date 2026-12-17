@@ -2,7 +2,7 @@ import SwiftUI
 
 enum NamePromptAction: Identifiable {
     case newFolder(parentSubfolder: String?)
-    case renamePreset(entry: HPACore.PresetEntry)
+    case renamePreset(entry: LootCore.PresetEntry)
     case renameFolder(relPath: String, currentName: String)
 
     var id: String {
@@ -49,7 +49,7 @@ enum NamePromptAction: Identifiable {
     }
 }
 
-import HPACore
+import LootCore
 
 struct NamePromptSheet: View {
     let action: NamePromptAction

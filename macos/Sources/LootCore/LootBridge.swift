@@ -1,7 +1,7 @@
 import Foundation
 
-/// Errors thrown while invoking the `hpa` CLI binary.
-public enum HPABridgeError: Error, LocalizedError, Sendable {
+/// Errors thrown while invoking the `loot` CLI binary.
+public enum LootBridgeError: Error, LocalizedError, Sendable {
     case binaryNotFound(String)
     case launchFailed(String)
     case commandFailed(exitCode: Int32, stderr: String)
@@ -10,41 +10,44 @@ public enum HPABridgeError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .binaryNotFound(let details):
-            return "hpa binary not found: \(details)"
+            return "loot binary not found: \(details)"
         case .launchFailed(let details):
-            return "failed to launch hpa: \(details)"
+            return "failed to launch loot: \(details)"
         case .commandFailed(let code, let stderr):
             let msg = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            return msg.isEmpty ? "hpa exited with code \(code)" : "hpa exited with code \(code): \(msg)"
+            return msg.isEmpty ? "loot exited with code \(code)" : "loot exited with code \(code): \(msg)"
         case .invalidJSON(let details):
-            return "invalid JSON from hpa: \(details)"
+            return "invalid JSON from loot: \(details)"
         }
     }
 }
 
-/// Executes the Go `hpa` CLI binary to synchronize presets and return structured JSON.
-public struct HPABridge: Sendable {
+/// Executes the Go `loot` CLI binary to synchronize presets and return structured JSON.
+public struct LootBridge: Sendable {
     public let binaryURL: URL?
 
     public init(binaryURL: URL? = nil) {
         self.binaryURL = binaryURL
     }
 
-    /// Resolves the `hpa` executable URL: explicit URL -> HPA_BIN env -> Bundle.main -> `/usr/bin/env hpa`.
+    /// Resolves the `loot` executable URL: explicit URL -> LOOT_BIN env -> Bundle.main (MacOS/Resources) -> `/usr/bin/env loot`.
     public func resolveExecutable() -> (executable: URL, prefixArgs: [String]) {
         if let explicit = binaryURL {
             return (explicit, [])
         }
-        if let envPath = ProcessInfo.processInfo.environment["HPA_BIN"], !envPath.isEmpty {
+        if let envPath = ProcessInfo.processInfo.environment["LOOT_BIN"], !envPath.isEmpty {
             return (URL(fileURLWithPath: envPath), [])
         }
-        if let bundled = Bundle.main.url(forResource: "hpa", withExtension: nil) {
+        if let aux = Bundle.main.url(forAuxiliaryExecutable: "loot") {
+            return (aux, [])
+        }
+        if let bundled = Bundle.main.url(forResource: "loot", withExtension: nil) {
             return (bundled, [])
         }
-        return (URL(fileURLWithPath: "/usr/bin/env"), ["hpa"])
+        return (URL(fileURLWithPath: "/usr/bin/env"), ["loot"])
     }
 
-    /// Runs `hpa sync -json` asynchronously and decodes the resulting `SyncPayload`.
+    /// Runs `loot sync -json` asynchronously and decodes the resulting `SyncPayload`.
     public func sync(presetsDir: String? = nil, cacheDir: String? = nil) async throws -> SyncPayload {
         let (executable, prefixArgs) = resolveExecutable()
 
@@ -58,17 +61,17 @@ public struct HPABridge: Sendable {
 
         let (stdout, stderr, exitCode) = try await runProcess(executable: executable, arguments: args)
         guard exitCode == 0 else {
-            throw HPABridgeError.commandFailed(exitCode: exitCode, stderr: stderr)
+            throw LootBridgeError.commandFailed(exitCode: exitCode, stderr: stderr)
         }
 
         do {
             return try JSONDecoder().decode(SyncPayload.self, from: stdout)
         } catch {
-            throw HPABridgeError.invalidJSON(error.localizedDescription)
+            throw LootBridgeError.invalidJSON(error.localizedDescription)
         }
     }
 
-    /// Invokes `hpa apply` asynchronously to batch-grade an input directory into `outputDir`.
+    /// Invokes `loot apply` asynchronously to batch-grade an input directory into `outputDir`.
     public func applyBatch(
         presetSource: String,
         inputDir: String,
@@ -89,7 +92,7 @@ public struct HPABridge: Sendable {
 
         let (stdout, stderr, exitCode) = try await runProcess(executable: executable, arguments: args)
         guard exitCode == 0 else {
-            throw HPABridgeError.commandFailed(exitCode: exitCode, stderr: stderr)
+            throw LootBridgeError.commandFailed(exitCode: exitCode, stderr: stderr)
         }
         return String(data: stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Batch export complete"
     }
@@ -115,7 +118,7 @@ public struct HPABridge: Sendable {
             do {
                 try process.run()
             } catch {
-                continuation.resume(throwing: HPABridgeError.launchFailed(error.localizedDescription))
+                continuation.resume(throwing: LootBridgeError.launchFailed(error.localizedDescription))
             }
         }
     }

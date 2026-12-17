@@ -1,6 +1,6 @@
 import Foundation
 
-/// Persists favorite preset relative paths (`relPath`) in a portable JSON file (`~/.hpa/favorites.json`).
+/// Persists favorite preset relative paths (`relPath`) in a portable JSON file (`~/.loot/favorites.json`).
 public final class FavoritesStore: @unchecked Sendable {
     private let fileURL: URL
     private let lock = NSLock()
@@ -8,7 +8,7 @@ public final class FavoritesStore: @unchecked Sendable {
 
     public static var defaultFileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".hpa", isDirectory: true)
+            .appendingPathComponent(".loot", isDirectory: true)
             .appendingPathComponent("favorites.json")
     }
 

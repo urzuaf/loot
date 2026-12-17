@@ -1,6 +1,6 @@
 import Foundation
 
-/// Mirrors the JSON payload returned by `hpa sync -json`.
+/// Mirrors the JSON payload returned by `loot sync -json`.
 public struct SyncPayload: Codable, Sendable, Equatable {
     public let appVersion: String
     public let engineVersion: String
@@ -90,7 +90,7 @@ public struct PresetEntry: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
-/// Represents a non-fatal preset parsing error reported by `hpa sync -json`.
+/// Represents a non-fatal preset parsing error reported by `loot sync -json`.
 public struct SyncErrorEntry: Codable, Sendable, Equatable {
     public let relPath: String
     public let error: String

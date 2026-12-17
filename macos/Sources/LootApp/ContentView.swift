@@ -1,6 +1,6 @@
 import AppKit
 import CoreImage
-import HPACore
+import LootCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -129,14 +129,14 @@ final class LibraryViewModel: ObservableObject {
     @Published var isExporting: Bool = false
     @Published var errorMessage: String?
 
-    let bridge = HPABridge()
+    let bridge = LootBridge()
     private let renderer = LUTRenderer()
     private let presetManager = PresetManager()
     private let favoritesStore = FavoritesStore()
     private var previewSourceImage: CIImage?
 
     private static let maxPreviewDimension: CGFloat = 2400
-    private static let customPresetsDirKey = "hpa.customPresetsDir"
+    private static let customPresetsDirKey = "loot.customPresetsDir"
 
     init() {
         let saved = UserDefaults.standard.string(forKey: Self.customPresetsDirKey)
@@ -228,8 +228,8 @@ final class LibraryViewModel: ObservableObject {
         }
 
         let env = ProcessInfo.processInfo.environment
-        let presetsDir = env["HPA_PRESETS_DIR"] ?? customPresetsDir
-        let cacheDir = env["HPA_CACHE_DIR"]
+        let presetsDir = env["LOOT_PRESETS_DIR"] ?? customPresetsDir
+        let cacheDir = env["LOOT_CACHE_DIR"]
 
         do {
             let payload = try await bridge.sync(presetsDir: presetsDir, cacheDir: cacheDir)
@@ -1252,7 +1252,7 @@ struct ContentView: View {
                         Button {
                             model.resetToDefaultPresetsFolder()
                         } label: {
-                            Label("Use Default (~/.hpa/presets)", systemImage: "arrow.uturn.backward")
+                            Label("Use Default (~/.loot/presets)", systemImage: "arrow.uturn.backward")
                         }
                     }
                 } label: {
