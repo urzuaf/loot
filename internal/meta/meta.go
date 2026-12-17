@@ -19,7 +19,4 @@ const (
 	PresetsDirName     = "presets"
 	CacheDirName       = "cache"
 	CacheIndexFilename = "index.json"
-
-	// DefaultUIAddr is the default local address for the preview web server.
-	DefaultUIAddr = "127.0.0.1:8080"
 )

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,7 +16,6 @@ import (
 	"hpa/internal/lut"
 	"hpa/internal/meta"
 	"hpa/internal/preset"
-	"hpa/internal/ui"
 )
 
 func main() {
@@ -28,8 +26,6 @@ func main() {
 
 	var err error
 	switch os.Args[1] {
-	case "ui":
-		err = runUI(os.Args[2:])
 	case "apply":
 		err = runApply(os.Args[2:])
 	case "list":
@@ -59,49 +55,11 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "%s %s — Humble Preset Applicator\n", meta.AppName, meta.AppVersion)
 	fmt.Fprintf(os.Stderr, "Usage: %s <command> [flags]\n\n", meta.AppName)
 	fmt.Fprintln(os.Stderr, "Commands:")
-	fmt.Fprintln(os.Stderr, "  ui       Start the local two-panel real-time preview UI")
 	fmt.Fprintln(os.Stderr, "  apply    Apply a preset (.xmp/.cube/name) to a photo or folder")
 	fmt.Fprintln(os.Stderr, "  list     List synced presets with short names for CLI usage")
 	fmt.Fprintln(os.Stderr, "  sync     Sync a folder of .xmp and .cube presets into cached .cube files")
 	fmt.Fprintln(os.Stderr, "  convert  Convert a single .xmp file into a .cube or .rgba32f LUT")
 	fmt.Fprintln(os.Stderr, "  demo     Generate identity and inverse test .cube files")
-}
-
-func runUI(args []string) error {
-	defaultPresets, defaultCache, err := library.DefaultDirs()
-	if err != nil {
-		return err
-	}
-
-	fs := flag.NewFlagSet("ui", flag.ExitOnError)
-	presetsDir := fs.String("presets", defaultPresets, "directory containing .xmp and .cube presets")
-	cacheDir := fs.String("cache", defaultCache, "directory for cached .cube files and index.json")
-	addr := fs.String("addr", meta.DefaultUIAddr, "local address to listen on")
-	lutSize := fs.Int("size", meta.DefaultLUTSize, "3D LUT cube size")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-
-	srv, res, err := ui.NewServer(library.SyncOptions{
-		PresetsDir: *presetsDir,
-		CacheDir:   *cacheDir,
-		LUTSize:    *lutSize,
-	})
-	if err != nil {
-		return err
-	}
-
-	handler, err := srv.Handler()
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("%s %s (engine %s)\n", meta.AppName, meta.AppVersion, meta.EngineVersion)
-	fmt.Printf("Presets: %s (%d ready: %d generated, %d cached)\n",
-		*presetsDir, len(res.Entries), res.Generated, res.Cached)
-	fmt.Printf("Open http://%s in your browser (Ctrl+C to stop)\n", *addr)
-
-	return http.ListenAndServe(*addr, handler)
 }
 
 func runApply(args []string) error {
